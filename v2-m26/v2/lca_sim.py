@@ -267,11 +267,12 @@ class MockLCA:
             raise RuntimeError("Target mode is external — blocked by Mock LCA default local-only guard")
 
         with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
             ws = dict(db.execute("SELECT * FROM world_state WHERE id=1").fetchone())
             gen = ws["generation"] + 1
             sc = dict(scene_template["scene"])
             db.execute(
-                "UPDATE world_state SET world_id=?,branch_id=?,event_id=?,scene_id=?,revision=?,slot=?,generation=? WHERE id=1",
+                "UPDATE world_state SET world_id=?,branch_id=?,event_id=?,scene_id=?,revision=?,slot=?,generation=?,current_image=NULL,current_order=NULL WHERE id=1",
                 (sc["world_id"], sc["branch_id"], sc["event_id"], sc["id"], sc["revision"], slot, gen),
             )
             key = idem_key or secrets.token_hex(16)
@@ -366,13 +367,14 @@ class MockLCA:
     def advance_world(self, *, revision: int | None = None, branch_id: str | None = None,
                       event_id: str | None = None, note: str = "") -> dict:
         with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
             ws = dict(db.execute("SELECT * FROM world_state WHERE id=1").fetchone())
             new_rev = revision if revision is not None else ws["revision"] + 1
             new_br = branch_id or ws["branch_id"]
             new_ev = event_id or ws["event_id"]
             new_gen = ws["generation"] + 1
             db.execute(
-                "UPDATE world_state SET branch_id=?, event_id=?, revision=?, generation=? WHERE id=1",
+                "UPDATE world_state SET branch_id=?, event_id=?, revision=?, generation=?, current_image=NULL, current_order=NULL WHERE id=1",
                 (new_br, new_ev, new_rev, new_gen),
             )
             self._log(db, "world_advanced", {"branch": new_br, "event": new_ev, "revision": new_rev, "gen": new_gen, "note": note})
@@ -426,6 +428,7 @@ class MockLCA:
 
         # Re-compare against LIVE world state AFTER download & BEFORE display (§4.6)
         with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
             ws = dict(db.execute("SELECT * FROM world_state WHERE id=1").fetchone())
             still_current = (
                 ws["world_id"] == order["world_id"]
