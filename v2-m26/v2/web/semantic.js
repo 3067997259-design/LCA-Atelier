@@ -435,7 +435,7 @@ export async function openBlindLab(ui, activeReviewId = null, seat = 'seat_a') {
         <strong>${esc(rev.question)}</strong>
         <div class="inline">
           ${rev.seats.map(st => `<button type="button" class="mini ${st === seat ? 'soft' : 'plain'}" data-blind-seat="${esc(st)}" data-rid="${rev.id}">${esc(st)}${(rev.votedSeats || []).includes(st) ? ' ✓' : ''}</button>`).join('')}
-          ${!rev.unblinded && (rev.votedSeats || []).length >= 1 ? btn('blind-unblind', '揭盲查看来源', 'accent mini', `data-id="${rev.id}"`) : ''}
+          ${!rev.unblinded && rev.seats.every(st => (rev.votedSeats || []).includes(st)) ? btn('blind-unblind', '揭盲查看来源', 'accent mini', `data-id="${rev.id}"`) : ''}
         </div>
       </div>
       <p class="small">${esc(rev.note || '')}</p>
