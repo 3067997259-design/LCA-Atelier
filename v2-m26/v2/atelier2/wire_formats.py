@@ -1,8 +1,4 @@
-"""OpenAI Images, Chat Completions and shared bounded inline image decoding.
-
-No credentials in prepared requests. No paths, URLs, tools or peer-supplied
-error messages are interpreted as instructions.
-"""
+"""OpenAI Images, Chat Completions, Models List and shared inline image decoding."""
 from __future__ import annotations
 
 import base64
@@ -14,17 +10,18 @@ import zlib
 
 from PIL import Image
 
-from .capabilities import QUALITIES, SIZES
 from .common import MAX_SIDE, Fault, digest, encode, parse, sha
 
 
 MAX_TEXT = 32_000
-MAX_IMAGE = 16 * 1024 * 1024
+MAX_IMAGE = 24 * 1024 * 1024
 MAX_B64 = 4 * ((MAX_IMAGE + 2) // 3)
 MAX_TEXT_BODY = 512 * 1024
 MAX_IMAGE_BODY = MAX_B64 + 1024 * 1024
-ROUTES = {"image": "images/generations", "text": "chat/completions", "edit": "images/edits"}
+MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
+ROUTES = {"image": "images/generations", "text": "chat/completions", "edit": "images/edits", "catalog": "models"}
 _UNSAFE_TEXT = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
+_PARAM = re.compile(r"^[A-Za-z0-9x:._-]{1,32}$")
 _SECRET = re.compile(
     r"lab-[0-9a-f]{32}|sk-[a-z0-9_-]{16,}|AIza[a-z0-9_-]{24,}|AQ\.[a-z0-9_.-]{24,}"
     r"|(?:bearer\s+|x-goog-api-key\s*:\s*)[a-z0-9._~+/=-]{8,}", re.I
@@ -39,21 +36,22 @@ _DETAIL_FIELDS = {
 
 
 class TransportError(Exception):
-    """Safe data for the caller. Never include the URL, credentials or response body."""
+    """Structured error carrying concise user message and expandable diagnostics."""
 
-    def __init__(self, code, message, state="unsent", http=None, request_id=None):
+    def __init__(self, code, message, state="unsent", http=None, request_id=None, detail=None):
         super().__init__(message)
         self.code = code
         self.message = message
         self.state = state
         self.http = http
         self.requestId = request_id
+        self.detail = detail or {}
         self.usage = {}
         self.images = None
 
 
-def _unknown(code, message):
-    raise TransportError(code, message, "unknown", 200)
+def _unknown(code, message, detail=None):
+    raise TransportError(code, message, "unknown", 200, detail=detail)
 
 
 def _text(value):
@@ -73,13 +71,12 @@ def _headers_ok(raw, png_only):
     elif png_only:
         return False
     elif raw.startswith(b"\xff\xd8"):
-        # JPEG dimensions are available from Image.open before load.
         return raw.endswith(b"\xff\xd9")
     elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and len(raw) >= 30:
         if int.from_bytes(raw[4:8], "little") + 8 != len(raw):
             return False
         kind = raw[12:16]
-        if kind == b"VP8X" and not raw[20] & 2:  # extended, not animated
+        if kind == b"VP8X" and not raw[20] & 2:
             w = 1 + int.from_bytes(raw[24:27], "little")
             h = 1 + int.from_bytes(raw[27:30], "little")
         elif kind == b"VP8L" and raw[20] == 47:
@@ -110,18 +107,17 @@ def _decode(raw, *, png_only=False, key=None):
             im.load()
             if png_only:
                 return True
-            # Pillow may expose compressed PNG text or profiles only after load.
             for field in (*im.info.keys(), *im.info.values()):
                 if key and ((isinstance(field, str) and key in field)
                             or (isinstance(field, bytes) and key.encode("ascii") in field)):
-                    _unknown("provider_echo", "已拦截图片中的疑似凭据回显，请在供应商处核对。")
+                    _unknown("provider_echo", "响应图片包含异常凭据信息，已拦截。")
             if im.has_transparency_data:
                 rgba = im.convert("RGBA")
                 rgb = Image.new("RGB", im.size, "white")
                 rgb.paste(rgba, mask=rgba.getchannel("A"))
             else:
                 rgb = im.convert("RGB")
-            rgb.info.clear()  # metadata remains only in the original bytes
+            rgb.info.clear()
             return fmt, rgb
     except (OSError, ValueError, SyntaxError, RuntimeError, TypeError, EOFError, OverflowError,
             KeyError, IndexError, struct.error, zlib.error, Image.DecompressionBombError):
@@ -134,27 +130,27 @@ def looks_like_key(value):
 
 
 def prepare_fields(base, kind, model, prompt, size, quality, system, refs):
-    if type(kind) is not str or kind not in ROUTES:
-        raise TransportError("provider_kind", "请选择图像生成、文字或参考图编辑协议。")
+    if type(kind) is not str or kind not in ("image", "text", "edit"):
+        raise TransportError("provider_kind", "不支持的调用类型。")
     if (type(model) is not str or not 0 < len(model) <= 256 or model != model.strip()
             or not model.isprintable() or looks_like_key(model)):
-        raise TransportError("provider_model", "请填写有效的供应商模型 ID，最多 256 个可打印字符。")
+        raise TransportError("provider_model", "模型 ID 格式无效。")
     if not _text(prompt) or not (system == "" or _text(system)):
-        raise TransportError("provider_prompt", "提示词不能为空，每段最多 32000 字，仅允许换行控制符。")
-    if size not in SIZES or quality not in QUALITIES:
-        raise TransportError("provider_parameters", "当前连接器不支持该尺寸或质量。")
+        raise TransportError("provider_prompt", "提示词不能为空，且最多 32000 字。")
+    if (size and (type(size) is not str or not _PARAM.fullmatch(size))) or (
+            quality and (type(quality) is not str or not _PARAM.fullmatch(quality))):
+        raise TransportError("provider_parameters", "尺寸或质量参数格式无效。")
     if (kind == "text" and (size or quality)) or (kind != "text" and system):
-        raise TransportError("provider_parameters", "模型类型与系统提示、尺寸或质量参数不兼容。")
+        raise TransportError("provider_parameters", "参数与当前操作类型不匹配。")
     if type(refs) not in (tuple, list) or (kind != "edit" and refs):
-        raise TransportError("provider_refs", "只有参考图编辑协议可发送图片。")
+        raise TransportError("provider_refs", "只有参考图编辑支持附带图片。")
     refs = tuple(refs)
     if kind == "edit":
-        if (not 1 <= len(refs) <= 4 or not all(type(p) is bytes for p in refs)
+        if (not 1 <= len(refs) <= 8 or not all(type(p) is bytes for p in refs)
                 or sum(map(len, refs)) > 2 * MAX_IMAGE or not all(_decode(p, png_only=True) for p in refs)):
-            raise TransportError("provider_refs", "需要 1 至 4 张有效 PNG，单张至多 16 MiB，合计至多 32 MiB。")
+            raise TransportError("provider_refs", "参考图需为 1–8 张有效 PNG。")
     obj = dict(base=base, url=base + "/" + ROUTES[kind], kind=kind, model=model,
                prompt=prompt, size=size, quality=quality, system=system, refs=refs)
-    # Hash logical fields and ordered reference bytes, never the random MIME boundary.
     obj["digest"] = digest(dict(obj, protocol="openai.v1.single.1", refs=[sha(p) for p in refs]))
     return obj
 
@@ -163,7 +159,7 @@ def encode_body(obj):
     if "protocol" in obj:
         from . import gemini
         if obj["protocol"] != gemini.PROTOCOL:
-            raise TransportError("provider_protocol", "请求缺少受支持的编码器。")
+            raise TransportError("provider_protocol", "缺少对应的协议编码器。")
         return gemini.encode_body(obj)
     if obj["kind"] == "text":
         messages = []
@@ -194,7 +190,7 @@ def encode_body(obj):
 
 
 def _echo(value, key):
-    return key.lower() in value.lower() or _SECRET.search(value)
+    return bool(key and value and key.lower() in value.lower()) or bool(value and _SECRET.search(value))
 
 
 def safe_id(value, key):
@@ -222,60 +218,105 @@ def _usage(obj):
 
 def _single(obj, name):
     items = obj.get(name)
-    if type(items) is not list or len(items) != 1 or type(items[0]) is not dict:
-        _unknown("provider_count", "供应商没有返回唯一的有效结果，请核对原单。")
+    if type(items) is not list or len(items) < 1 or type(items[0]) is not dict:
+        _unknown("provider_count", "模型未返回有效结果。")
     return items[0]
 
 
+def decode_openai_models(raw, key):
+    """Parse OpenAI /v1/models (and optional OpenRouter/gateway metadata)."""
+    if not 0 < len(raw) <= MAX_DIRECTORY_BYTES:
+        _unknown("provider_catalog", "模型列表响应体积异常。")
+    try:
+        data = parse(raw)
+    except Fault:
+        _unknown("provider_catalog", "模型列表不是有效的 JSON。")
+    items = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        _unknown("provider_catalog", "服务返回的模型列表缺少 data 字段。")
+    clean, seen = [], set()
+    for entry in items[:1000]:
+        if not isinstance(entry, dict):
+            continue
+        mid = entry.get("id")
+        if (type(mid) is not str or not 0 < len(mid) <= 256 or mid != mid.strip()
+                or not mid.isprintable() or _echo(mid, key) or mid in seen):
+            continue
+        seen.add(mid)
+        row = {"modelId": mid, "name": mid}
+        display = entry.get("name")
+        if type(display) is str and 0 < len(display) <= 256 and display.isprintable() and not _echo(display, key):
+            row["displayName"] = display
+        owner = entry.get("owned_by")
+        if type(owner) is str and 0 < len(owner) <= 128 and owner.isprintable() and not _echo(owner, key):
+            row["ownedBy"] = owner
+        ctx = entry.get("context_length") or entry.get("context_window")
+        if type(ctx) is int and 0 < ctx < 2**53:
+            row["inputTokenLimit"] = ctx
+        arch = entry.get("architecture")
+        if isinstance(arch, dict):
+            for field, target in (("input_modalities", "inputModalities"), ("output_modalities", "outputModalities")):
+                vals = arch.get(field)
+                if isinstance(vals, list) and all(type(v) is str and len(v) <= 32 for v in vals):
+                    row[target] = vals[:12]
+        sup = entry.get("supported_parameters")
+        if isinstance(sup, list) and all(type(v) is str and len(v) <= 48 for v in sup):
+            row["supportedParameters"] = sup[:64]
+        clean.append(row)
+    return clean
+
+
 def decode_body(raw, kind, size, key):
-    # A base64 image never needs a huge container of tiny fields. Bound JSON
-    # fan-out before expanding a malformed body into millions of Python objects.
     if raw.count(b",") > 65536:
-        _unknown("provider_json", "响应结构异常，请核对原单。")
+        _unknown("provider_json", "响应结构异常。")
     try:
         data = parse(raw)
     except Fault:
         data = None
     if type(data) is not dict or data.get("error") is not None:
-        _unknown("provider_json", "供应商返回异常，无法确认结果，请核对原单。")
+        err = data.get("error") if isinstance(data, dict) else None
+        msg = err.get("message") if isinstance(err, dict) else None
+        safe_msg = msg[:160] if isinstance(msg, str) and not _echo(msg, key) else ""
+        _unknown("provider_json", f"服务返回错误：{safe_msg}" if safe_msg else "服务返回了错误响应。")
     result = {"usage": _usage(data.get("usage"))}
     if kind == "text":
         choice = _single(data, "choices")
         msg = choice.get("message")
         if (type(msg) is not dict or msg.get("role") != "assistant"
-                or choice.get("finish_reason") != "stop" or msg.get("refusal")
-                or msg.get("tool_calls") or msg.get("function_call") or not _text(msg.get("content"))):
-            _unknown("provider_text", "需要完整、非空的助手文本，最多 32000 字。")
+                or msg.get("refusal") or msg.get("tool_calls") or msg.get("function_call")
+                or not _text(msg.get("content"))):
+            _unknown("provider_text", "模型未返回有效文字内容。")
         if _echo(msg["content"], key):
-            _unknown("provider_echo", "已拦截疑似凭据回显，请在供应商处核对。")
+            _unknown("provider_echo", "响应内容包含异常凭据信息，已拦截。")
         result["text"] = msg["content"]
         return result
 
     entry = _single(data, "data")
-    if entry.get("url") is not None:
-        _unknown("provider_url", "仅接受内联图片，不会访问供应商返回的链接。")
+    if entry.get("url") is not None and not entry.get("b64_json"):
+        _unknown("provider_url", "接口返回了外链而非内联图片，暂不支持直接抓取外链。")
     result.update(decode_image(entry.get("b64_json"), key, size=size))
     return result
 
 
 def decode_image(b64, key, *, size="", mime=None):
-    """Shared bounded inline image decoder. No data URLs or remote file references."""
+    """Shared bounded inline image decoder."""
     if type(b64) is not str or not 0 < len(b64) <= MAX_B64 or len(b64) % 4:
-        _unknown("provider_base64", "缺少有效的内联 Base64 图片或图片过大。")
+        _unknown("provider_base64", "响应缺少有效的图片数据或体积超限。")
     try:
         blob = base64.b64decode(b64, validate=True)
     except ValueError:
         blob = b""
     if not blob or len(blob) > MAX_IMAGE:
-        _unknown("provider_base64", "图片编码无效或超过 16 MiB。")
-    if key.encode("ascii") in blob:
-        _unknown("provider_echo", "已拦截疑似凭据回显，请在供应商处核对。")
+        _unknown("provider_base64", "图片解码失败或超过 24 MiB 上限。")
+    if key and key.encode("ascii") in blob:
+        _unknown("provider_echo", "响应图片包含异常凭据信息，已拦截。")
     decoded = _decode(blob, key=key)
     if not decoded:
-        _unknown("provider_image", "需要完整的单帧 PNG、JPEG 或 WebP，最长边 3200 像素。")
+        _unknown("provider_image", f"图片无法解码或超过最长边 {MAX_SIDE}px 上限。")
     fmt, image = decoded
     if mime is not None and mime != "image/" + fmt.lower():
-        _unknown("provider_mime", "返回的图片类型与实际文件格式不符，请核对原单。")
+        _unknown("provider_mime", "返回的图片格式与声明类型不符。")
+    out = dict(raw=blob, image=image, format=fmt)
     if size and size != "auto" and size != f"{image.width}x{image.height}":
-        _unknown("provider_size", "供应商返回的尺寸与请求不符，请核对原单。")
-    return dict(raw=blob, image=image, format=fmt)
+        out["sizeNote"] = f"实际返回 {image.width}×{image.height}"
+    return out

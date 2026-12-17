@@ -103,6 +103,10 @@ def request(ctx, data, values):
 @action("Generate")
 @action("LLM")
 def model(ctx, data, values):
+    if ctx.current in ctx.lock.get("frozen", {}):
+        record = ctx.lock["frozen"][ctx.current]
+        ctx.note.update(pinned=True, source=record["action"], hash=record["hash"], parent=record["run"])
+        return structure.values(record, ctx.current)
     return ctx.providers.invoke(ctx, values["text"], values.get("ratio"))
 
 

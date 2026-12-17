@@ -124,7 +124,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
               "请求需要正确的内容类型", "bad_content")
         length = self._header("Content-Length", "")
         check(re.fullmatch("[0-9]{1,8}", length) and
-              0 < int(length) <= (256 if form else 23*1024*1024 if upload else 524288),
+              0 < int(length) <= (256 if form else 34*1024*1024 if upload else 524288),
               "请求长度无效或超过限制", "bad_length")
         raw = self.rfile.read(int(length))
         check(len(raw) == int(length), "请求不完整", "bad_length")
@@ -253,7 +253,7 @@ def retire_descriptor(path, discovery):
 
 
 def serve(home, preferred):
-    check(preferred not in (18740, 18840), "请勿使用旧画室端口。", "legacy_port", 409)
+    check(preferred not in (18740, 18840, 18940), "请勿使用旧画室端口。", "legacy_port", 409)
     with Exclusive(home):
         auth = Identity(home)
         auth.clear_pages()
@@ -265,7 +265,7 @@ def serve(home, preferred):
             server = Server(("127.0.0.1", 0), Handler)
         path = home / "instance.json"
         with server:
-            check(server.server_port not in (18740, 18840), "系统分配了旧画室保留端口，请重新启动。", "legacy_port", 409)
+            check(server.server_port not in (18740, 18840, 18940), "系统分配了旧画室保留端口，请重新启动。", "legacy_port", 409)
             server.auth = auth
             app = server.app = Studio(home, auth.stamp)
             try:

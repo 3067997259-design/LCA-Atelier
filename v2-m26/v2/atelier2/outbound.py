@@ -25,7 +25,7 @@ def selection(value):
             "material_missing",
         )
         groups.append((m[1], int(m[2]), m[3]))
-    check(1 <= len(set(groups)) == len(groups) <= 4, "请选择 1 至 4 张不重复的参考图。", "material_missing")
+    check(1 <= len(set(groups)) == len(groups) <= 8, "请选择 1–8 张不重复的参考图。", "material_missing")
     return groups
 
 
@@ -142,10 +142,11 @@ def project(graph, lock, body, stop=None):
                 check(not pending, "请先固定前面的文字步骤。", "fixed_input")
                 value = fixed(lock["frozen"][src], value, body)
             elif kind == "LLM":
-                # Preserve every known downstream template literal and context
-                # value. The placeholder is for the author and is never sent.
-                value = f"⟪待生成 · {src} → {providers[src]['field']}⟫"
-                pending = True
+                if src in lock.get("frozen", {}):
+                    value = lock["frozen"][src]["text"]
+                else:
+                    value = f"⟪待生成 · {src} → {providers[src]['field']}⟫"
+                    pending = True
             elif kind == "References":
                 fail("合成色卡仅供本机绘制。请使用「版本参考图」与图片编辑模型。", "capability", node=src)
         cache[src, port] = (value, taken, pending)
@@ -192,7 +193,7 @@ def project(graph, lock, body, stop=None):
             raise
     check(stop is None or (items and items[-1]["node"] == stop), "本次请求未选择这一步。", "partial", 409)
     images = sum(i["images"] for i in items)
-    check(images <= 1 and len(items) <= 4, "本版每单最多 1 张模型图、4 次外发。", "limits")
+    check(images <= 4 and len(items) <= 8, "单次运行最多包含 4 张模型图、8 次模型调用。", "limits")
     return dict(
         actions=items,
         count=len(items),
@@ -200,6 +201,6 @@ def project(graph, lock, body, stop=None):
         variableOutput=any(q["protocol"] == capabilities.GOOGLE and q["images"] for q in items),
         skipped=skipped,
         fixedInput=bool(lock.get("frozen")),
-        cost="金额未知" if items else "本次无外发",
+        cost=f"{len(items)} 次请求" if items else "离线本机",
         stopAt=stop,
     )

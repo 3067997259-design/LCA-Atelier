@@ -25,7 +25,7 @@ def _prepare_home():
     check(home.parent.is_dir(), "独立工作区的上级目录不存在，请检查路径。", "location")
     directory(home)
     if not (home / "workspace.json").is_file() and not (home / "atelier.sqlite").is_file():
-        known = {"edition.m24", "tmp", "instance.lock", "credentials", "launch", "instance.json"}
+        known = {"edition.m25", "tmp", "instance.lock", "credentials", "launch", "instance.json"}
         if any(e.name not in known for e in home.iterdir()):
             # Another authenticated launcher can have finished opening SQLite
             # since the first two existence checks. Keep rejecting foreign data.
@@ -41,13 +41,15 @@ def _prepare_home():
 def _port():
     value = os.environ.get("ATELIER_V2_PORT", str(PORT))
     check(re.fullmatch("[0-9]{4,5}", value) and 1024 <= int(value) <= 65535, "端口配置无效。")
-    check(int(value) not in (18740, 18840), "端口为旧画室保留，请清除 ATELIER_V2_PORT 或改用其他空闲端口。", "legacy_port", 409)
+    check(int(value) not in (18740, 18840, 18940), "端口被旧版画室占用，请改用其他端口。", "legacy_port", 409)
     return int(value)
 
 
 def _spawn(home, *, retry_busy=True):
     env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "SystemDrive", "ComSpec", "NUMBER_OF_PROCESSORS",
-                                     "PROCESSOR_ARCHITECTURE") if k in os.environ}
+                                     "PROCESSOR_ARCHITECTURE", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY",
+                                     "https_proxy", "http_proxy", "all_proxy", "NO_PROXY", "no_proxy")
+           if k in os.environ}
     code = uid()
     response = home / "tmp" / (code + ".json")
     env.update(ATELIER_V2_HOME=str(home), ATELIER_V2_PORT=str(_port()),

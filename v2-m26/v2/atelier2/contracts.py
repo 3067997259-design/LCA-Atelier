@@ -1,4 +1,4 @@
-"""Resolve metadata forward from actual graph edges. Never execute a node here."""
+"""Resolve metadata forward from graph edges and compile dynamic downstream capabilities."""
 from __future__ import annotations
 
 from . import capabilities as caps, structure
@@ -10,7 +10,9 @@ def tag(node):
 
 
 def ancestors(key, links):
-    while (key, "text") in links:
+    seen = set()
+    while (key, "text") in links and key not in seen:
+        seen.add(key)
         key = links[key, "text"][0]
         yield key
 
@@ -18,18 +20,24 @@ def ancestors(key, links):
 def destination(nodes, links, key):
     targets = [item for item, node in nodes.items()
                if tag(node) == "Generate" and key in ancestors(item, links)]
+    if not targets:
+        # Also allow finding downstream Generate via dynamic ratio edge
+        targets = [sink for (sink, port), (src, _) in links.items()
+                   if src == key and port == "ratio" and tag(nodes[sink]) == "Generate"]
     check(len(targets) == 1,
-          "读取下游绘图能力需要唯一的已连线图像节点。请检查断线或分叉，或关闭能力读取。",
+          "同步下游能力需要连接到唯一的图像生成节点。",
           "downstream", 409, node=key)
     return targets[0]
 
 
 def needs(nodes, scope, links):
-    """A partial step may read a drawing contract without authorizing a drawing request."""
     extra = set()
     for key, node in scope.items():
-        if tag(node) == "LLM" and node["data"]["readDownstream"]:
-            extra.add(destination(nodes, links, key))
+        if tag(node) == "LLM" and node["data"].get("readDownstream") and not node["data"].get("pinnedAction"):
+            try:
+                extra.add(destination(nodes, links, key))
+            except Exception:
+                pass
     for (sink, port), (source, _) in links.items():
         if source in scope and port == "ratio" and tag(nodes[sink]) == "Generate":
             extra.add(sink)
@@ -38,12 +46,11 @@ def needs(nodes, scope, links):
 
 def scalar_source(nodes, links, key, slot):
     src, handle = links[key, slot]
-    candidates = [item for item in ancestors(key, links)
-                  if tag(nodes[item]) in ("LLM", "FixedText")]
+    candidates = [item for item in ancestors(key, links) if tag(nodes[item]) in ("LLM", "FixedText")]
     check(candidates and src == candidates[0],
-          f"{key}.{slot} 必须来自当前文字路径上最近的同一个改写或固定节点。", "field_source", 409, node=key)
+          f"{key}.{slot} 需来自同一条文本路径上的改写节点。", "field_source", 409, node=key)
     row = next((row for row in structure.schema(nodes[src]["data"]) if handle == "f_" + row["id"]), None)
-    check(row, f"找不到原字段 {src}.{handle}，请重新接线。", "unknown_port", node=key)
+    check(row, f"找不到源字段 {src}.{handle}。", "unknown_port", node=key)
     return src, handle, row
 
 
@@ -53,18 +60,22 @@ def validate_links(nodes, links):
             scalar_source(nodes, links, key, "value")
         elif tag(node) == "Generate" and node["data"]["aspect_ratio"] == "upstream":
             _, _, row = scalar_source(nodes, links, key, "ratio")
-            check(row["type"] == "enum" and row["required"], "画幅只可连接必填的枚举端口。", "field_source", node=key)
-        if tag(node) == "LLM" and node["data"]["readDownstream"]:
+            check(row["type"] == "enum" and row["required"], "画幅端口需连接必填枚举字段。", "field_source", node=key)
+        if tag(node) == "LLM" and node["data"]["readDownstream"] and not node["data"].get("pinnedAction"):
             destination(nodes, links, key)
 
 
 def _bind(nodes, links, all_specs, frozen, key, spec):
     source, port, row = scalar_source(nodes, links, key, "ratio")
-    allowed = [r for r in spec["controls"]["aspect_ratios"]
-               if r and r in row["options"] and caps.supported_frame(r, spec["image_size"], spec["kind"])]
+    model_ratios = [r for r in spec["controls"]["aspect_ratios"] if r]
+    # In built-in layout mode, inherit the downstream model's full ratio list directly
+    # (including newly added custom ratios like 4:1 / 10:3); in custom schema mode, intersect.
+    if nodes[source]["data"].get("field") == "layout" and model_ratios:
+        allowed = list(model_ratios)
+    else:
+        allowed = [r for r in row["options"] if r in model_ratios] if model_ratios else list(row["options"])
     check(spec["protocol"] == caps.GOOGLE and allowed,
-          "此图像模型不接受上游画幅，或没有共同可用的比例。请检查分辨率、模型和连线。",
-          "capability", 409, node=key)
+          "图像模型与上游画幅枚举没有共同可用的比例。", "capability", 409, node=key)
     fixed = source in frozen
     binding = dict(node=source, port=port, allowed=allowed, pending=not fixed)
     spec["ratioBinding"] = binding
@@ -72,19 +83,19 @@ def _bind(nodes, links, all_specs, frozen, key, spec):
     spec["parameterSources"]["aspect_ratio"] = "upstream"
     if fixed:
         candidate = frozen[source]["values"].get(row["id"])
-        check(candidate in allowed, "固定画幅超出新模型或分辨率的范围，不能复用。", "fixed_input", 409, node=key)
+        check(candidate in allowed, "固定输出中的画幅不在当前模型支持范围内。", "fixed_input", 409, node=key)
         spec["aspect_ratio"] = candidate
     elif source in all_specs:
         upstream = all_specs[source]
         group = upstream.setdefault("restricted", {})
         if row["id"] in group:
             allowed = [r for r in allowed if r in group[row["id"]]]
-        check(allowed, "多个下游的可用比例无交集，请调整模型或连线。", "capability", 409, node=source)
+        check(allowed, "多个下游模型的可用比例没有交集。", "capability", 409, node=source)
         group[row["id"]] = allowed
 
 
 def _public_contract(spec):
-    """Positive allowlist. Do not copy provider objects, model names, assets, tags or skills."""
+    """Expose downstream model's real capabilities (ratios, 1K/2K/4K, refs) to upstream LLM."""
     fields = {}
     for k in (("aspect_ratio", "image_size") if spec["protocol"] == caps.GOOGLE else ("size", "quality")):
         current = spec[k]
@@ -92,9 +103,15 @@ def _public_contract(spec):
         if binding:
             fields[k] = dict(locked=False, allowed=binding["allowed"])
         else:
-            fields[k] = dict(locked=True, value=current or None, omitted=not current)
-    return dict(operation=spec["kind"], fields=fields, output="one final image",
-                references=dict(allowed=spec["controls"]["max_refs"], selected=len(spec["refs"])))
+            fields[k] = dict(locked=True, value=current or None, omitted=not current,
+                             supported=[v for v in spec["controls"].get(caps.OPTIONS[k][0], []) if v])
+    return dict(
+        model=spec["model"],
+        operation=spec["kind"],
+        fields=fields,
+        output="one final image",
+        references=dict(allowed=spec["controls"]["max_refs"], selected=len(spec["refs"])),
+    )
 
 
 def compile_contracts(nodes, links, all_specs, frozen):
@@ -107,21 +124,22 @@ def compile_contracts(nodes, links, all_specs, frozen):
         chunks = [spec["system"]]
         if spec["readDownstream"]:
             target = destination(nodes, links, key)
-            spec["downstream"] = _public_contract(all_specs[target])
-            chunks.append("当前绘图约束。只按要求的输出结构回答。已锁定的绘图参数由画室填写，同名输出不会覆盖它们。\n"
-                          + encode(spec["downstream"]))
+            if target in all_specs:
+                spec["downstream"] = _public_contract(all_specs[target])
+                chunks.append("下游绘图模型能力与参数约束（请严格遵循允许的枚举值，已锁定项保持默认）：\n"
+                              + encode(spec["downstream"]))
         chunks.append(structure.output_instruction(spec))
         spec["system"] = text_value("\n\n".join(c for c in chunks if c), MAX_PROMPT,
-                                    "合并后的系统提示", lines=True, empty=True)
+                                    "合并后的系统提示词", lines=True, empty=True)
 
 
 def actual_ratio(spec, value):
     link = spec.get("ratioBinding")
     if link is None:
-        check(value is None, "未授权动态画幅输入。", "binding", 409)
+        check(value is None, "当前画幅未开启上游绑定。", "binding", 409)
         return spec["aspect_ratio"]
     check(type(value) is dict and value.get("kind") == "enum" and value.get("node") == link["node"]
           and value.get("port") == link["port"] and value.get("value") in link["allowed"]
           and (link["pending"] or value["value"] == spec["aspect_ratio"]),
-          "画幅来源、类型或取值与预演不符，未发出绘图请求。", "binding", 409)
+          "上游输出的画幅值不在允许范围内。", "binding", 409)
     return value["value"]

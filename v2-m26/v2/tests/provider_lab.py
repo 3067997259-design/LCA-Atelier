@@ -396,7 +396,9 @@ class _Handler(BaseHTTPRequestHandler):
             body = b""
             result = 413
         fields = {}
-        if action in {"downloads", "queries", "unknown"} or self.command != "POST":
+        if action == "queries" and self.command == "GET":
+            pass
+        elif action in {"downloads", "queries", "unknown"} or self.command != "POST":
             result = 404
         elif result == 200:
             try:
@@ -453,6 +455,14 @@ class _Handler(BaseHTTPRequestHandler):
                                  "code": "invalid_api_key" if result == 401 else None, "param": None}}
         elif mode == "redirect":
             result, payload = 307, {}
+        elif row["action"] == "queries":
+            payload = {
+                "object": "list",
+                "data": [
+                    {"id": "gpt-image-1.5", "object": "model", "owned_by": "openai"},
+                    {"id": "gpt-5-mini", "object": "model", "owned_by": "openai", "context_length": 128000},
+                ],
+            }
         elif row["action"] == "chat":
             text = f"构图 {marker} / {row['prompt']}"
             fields = dict(prompt=text, camera="平视 " + marker, notes="合成测试 " + marker)

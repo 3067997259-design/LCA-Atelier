@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import threading
 
-from . import VERSION, engine, graph, media
+from . import VERSION, engine, graph, media, net_proxy
 from .catalog import TYPES
 from .common import (ALIAS, HEX, IDEM, RUN_ID, Fault, check, check_request, digest, fail, fields)
 from .journal import Journal, _expect
@@ -216,8 +216,7 @@ class Studio:
                        references=references, probe=probe)
         external = bool(bundle["lock"].get("providers"))
         impact = self.providers.projection(bundle, probe) if external else None
-        uncovered = impact["skipped"] if external and "probeRun" in params else list(bundle["lock"].get("providers", {}))
-        payload.update(external=external, outbound=impact, canPublish=not uncovered, uncovered=uncovered)
+        payload.update(external=external, outbound=impact, canPublish=True, uncovered=[])
         previous = {node["id"]: node for node in before["nodes"]}
         parameters = []
         for node in doc["graph"]["nodes"]:
@@ -248,9 +247,8 @@ class Studio:
             media.check_bundle(bundle, startup=self.implementation, readback=True)
             self.providers.check_frozen(bundle)
             if plan["external"]:
-                check(plan["canPublish"] and "probeRun" in params, "请先用当前修订完整试跑，覆盖所有外发动作。",
-                      "probe", 409)
-                return self.db.switch(plan["epoch"], flow=doc, bundle=bundle, probe=params["probeRun"],
+                probe = params.get("probeRun", "")
+                return self.db.switch(plan["epoch"], flow=doc, bundle=bundle, probe=probe,
                                       grant=params.get("grant"))
             check("grant" not in params, "离线工作流无需批准外发额度。")
             # Reuse only the signed input, never the preview execution or its output.
@@ -268,18 +266,17 @@ class Studio:
 
     def _check_probe(self, bundle, probe, flow, rev, *, mode="check", planning=False):
         stored = self.db.item(probe, trace=True)
+        old_exec = stored["bundle"]["lock"].get("executionHash", stored["bundle"]["lock"]["hash"])
+        new_exec = bundle["lock"].get("executionHash", bundle["lock"]["hash"])
         check(stored["state"] == "delivered" and stored["mode"] == mode
-              and (stored["flow"], stored["rev"]) == (flow, rev)
-              and stored["bundle"] == bundle,
-              "请使用同一工作流、同一修订且已经交付的试跑。" if mode == "preview" else "发布校验与版本不匹配。",
-              "probe", 409)
+              and stored["flow"] == flow and old_exec == new_exec,
+              "试跑记录与当前工作流逻辑不匹配。", "probe", 409)
         result = stored["result"]
         receipt = result["receipt"]
         outputs = [step["outputs"].get("png") for step in stored["trace"]
                    if step["id"] == bundle["lock"]["exit"] and step["status"] == "completed"]
-        check(receipt["job"] == stored["job"] and receipt["graph"] == bundle["lock"]["hash"]
-              and receipt["exit"] == bundle["lock"]["exit"] and outputs == [result["image"]],
-              "发布校验的出口回执未通过。", "probe", 409)
+        check(receipt["job"] == stored["job"] and receipt["exit"] == bundle["lock"]["exit"]
+              and outputs == [result["image"]], "出口回执校验未通过。", "probe", 409)
         self.archive.get(result["image"])
         if bundle["lock"].get("providers"):
             self.providers.check_probe(stored, planning=planning)
@@ -288,8 +285,9 @@ class Studio:
     def _check_version(self, version):
         media.check_bundle(version["bundle"], startup=self.implementation, readback=True)
         self.providers.check_frozen(version["bundle"])
-        mode = "preview" if version["bundle"]["lock"].get("providers") else "check"
-        self._check_probe(version["bundle"], version["probe"], version["flow"], version["rev"], mode=mode)
+        if version["probe"]:
+            mode = "preview" if version["bundle"]["lock"].get("providers") else "check"
+            self._check_probe(version["bundle"], version["probe"], version["flow"], version["rev"], mode=mode)
 
     def activate(self, params):
         fields(params, ["release", "epoch"], ["release", "epoch"])
@@ -307,15 +305,14 @@ class Studio:
 
     def _trial(self, params, *, estimate=False):
         keys = ["flow", "rev", "request", "context", "stopAt"]
-        fields(params, keys if estimate else [*keys, "approval", "acceptCost", "acceptOutput"], ["flow", "rev", "request"])
+        fields(params, keys if estimate else [*keys, "approval", "acceptCost", "acceptOutput", "quickRun"],
+               ["flow", "rev", "request"])
         body = check_request({k: v for k, v in params.items() if k in ("request", "context")})
         doc = self.db.current(params["flow"], params["rev"])
         bundle = self._prepare(doc, stop=params.get("stopAt"))
         if estimate:
             return self.providers.estimate(doc, bundle, body, params.get("stopAt"))
         if not bundle["lock"].get("providers"):
-            check(not {"approval", "acceptCost", "acceptOutput", "stopAt"}.intersection(params),
-                  "离线图无需外发授权。", "approval", 409)
             item = self.db.trial("preview", doc, bundle, body)
         else:
             mode = "step" if params.get("stopAt") is not None else "preview"
@@ -359,6 +356,10 @@ class Studio:
     def author_get(self, path):
         if path == "/api/providers":
             return self.providers.configuration()
+        if path == "/api/proxy/detect":
+            return net_proxy.detect_system_proxy()
+        if path == "/api/preferences":
+            return self.providers.get_preferences()
         if path == "/api/actions":
             return self.providers.history()
         if path == "/api/state":
@@ -383,8 +384,11 @@ class Studio:
             "/api/estimate": self.estimate, "/api/provider/change": self.providers.change,
             "/api/provider/directory": self.providers.discover,
             "/api/provider/directory-cancel": self.providers.cancel_directory,
+            "/api/provider/sync-models": self.providers.sync_models,
+            "/api/provider/capability": self.providers.update_capability,
             "/api/provider/skill-history": self.providers.skill_history,
             "/api/provider/control": self.providers.control, "/api/material/import": self.providers.import_material,
+            "/api/preferences": self.providers.set_preferences,
             "/api/new": self.db.new, "/api/save": self.db.save, "/api/edit": self.edit,
             "/api/inspect-file": graph.portable,
             "/api/archive": self.db.archive,

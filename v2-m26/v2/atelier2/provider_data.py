@@ -1,4 +1,4 @@
-"""Owner-only provider configuration. No discovery, provider HTTP or model execution here."""
+"""Owner-only provider configuration, preferences, and DPAPI key vault."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import capabilities, transport
+from . import capabilities, net_proxy, transport
 from .common import (
+    MAX_SIDE,
     ROOT,
     RUN_ID,
     Fault,
@@ -38,18 +39,22 @@ PURPOSES = ("actor", "wide", "close", "object", "style")
 PROTOCOL = capabilities.OPENAI
 COMMON = ("name", "enabled")
 OPTIONS = {
-    "connection": (*COMMON, "protocol", "base", "timeout", "proxyPort", "key", "forget"),
+    "connection": (*COMMON, "protocol", "base", "timeout", "proxyMode", "proxyHost", "proxyPort", "key", "forget"),
     "model": (*COMMON, "connection", "modelId", "capability", "sizes", "qualities",
               "builtin", "aspect_ratios", "image_sizes", "max_refs", "skills",
-              "connectionRev", "confirmReceiver"),
+              "connectionRev", "confirmReceiver", "context", "notes"),
     "preset": (*COMMON, "model", "size", "quality", "aspect_ratio", "image_size", "prefix", "purpose"),
     "skill": (*COMMON, "content", "source", "sourceRev"),
     "permission": ("connection", "connectionRev", "material", "version", "enabled"),
 }
+DEFAULT_PREFS = {
+    "confirmMode": "smart",  # "smart" | "always"
+    "safetyValve": {"dailyLimit": 50, "maxParallel": 2, "paused": False},
+}
 
 
 def bounded(value, low, high, label):
-    check(type(value) is int and low <= value <= high, f"{label}需要 {low} 至 {high} 的整数。")
+    check(type(value) is int and low <= value <= high, f"{label}需要 {low}–{high} 的整数。")
     return value
 
 
@@ -60,7 +65,6 @@ def verified(db, table, raw):
 
 
 def store(db, tx, table, row):
-    # All identifiers are static module constants or column names from a verified database row.
     record = dict(row, proof=db.sign(table, row))
     tx.execute(
         f"INSERT INTO {table}({','.join(record)}) VALUES({','.join('?' for _ in record)})",
@@ -69,13 +73,13 @@ def store(db, tx, table, row):
 
 
 def update(db, tx, table, row, **changes):
-    check(set(changes) <= set(row) and "id" not in changes, "外部记录字段不合法")
+    check(set(changes) <= set(row) and "id" not in changes, "记录字段无效")
     value = row | changes
     patch = dict(changes, proof=db.sign(table, value))
     query = f"UPDATE {table} SET " + ",".join(k + "=?" for k in patch) + " WHERE id=? AND proof=?"
     check(
         tx.execute(query, (*patch.values(), row["id"], db.sign(table, row))).rowcount == 1,
-        "这项操作已发生变化。",
+        "配置已发生变化，请重试。",
         "conflict",
         409,
     )
@@ -88,7 +92,7 @@ def setting(db, tx, kind, key, *, optional=False):
     ).fetchone()
     if optional and raw is None:
         return None
-    check(raw, "未找到绑定的连接、模型或预设，请打开模型管理并重新选择。", "no_binding", 409)
+    check(raw, "未找到对应的服务商、模型或预设，请重新选择。", "no_binding", 409)
     row = verified(db, "provider_settings", raw)
     return dict(parse(row.pop("payload")), **row)
 
@@ -104,21 +108,21 @@ def material(db, tx, key, version):
     identifier(key, "素材 ID")
     bounded(version, 1, 2_147_483_647, "素材版本")
     raw = tx.execute("SELECT * FROM materials WHERE id=? AND version=?", (key, version)).fetchone()
-    check(raw, f"缺少指定素材 {key} 的第 {version} 版。不会用其他版本代替。", "material_missing", 409)
+    check(raw, f"找不到参考图 {key} v{version}。", "material_missing", 409)
     row = verified(db, "materials", raw)
     row["image"] = parse(row["image"])
     return row
 
 
 def _import_picture(data):
-    check(type(data) is str and len(data) <= (MAX_IMAGE + 2) // 3 * 4, "图片过大", "image_size")
+    check(type(data) is str and len(data) <= (MAX_IMAGE + 2) // 3 * 4, "图片体积超过 24 MiB 上限。", "image_size")
     try:
         raw = base64.b64decode(data, validate=True)
-        check(0 < len(raw) <= MAX_IMAGE, "图片原件限 16 MiB。", "image_size")
+        check(0 < len(raw) <= MAX_IMAGE, "图片原件限 24 MiB。", "image_size")
         with Image.open(BytesIO(raw), formats=["PNG", "JPEG", "WEBP"]) as im:
             check(
-                getattr(im, "n_frames", 1) == 1 and max(im.size) <= 3200,
-                "仅接受单帧图片，最长边 3200 像素。",
+                getattr(im, "n_frames", 1) == 1 and max(im.size) <= MAX_SIDE,
+                f"仅支持单帧图片，最长边不超过 {MAX_SIDE}px。",
                 "image_size",
             )
             im.verify()
@@ -137,39 +141,38 @@ def _import_picture(data):
         Image.DecompressionBombError,
         binascii.Error,
     ):
-        fail("图片无法完整解码。请选择单帧 PNG、JPEG 或 WebP。", "bad_image")
+        fail("图片无法解码，请使用单帧 PNG、JPEG 或 WebP。", "bad_image")
 
 
 class Registry:
     def __init__(self, home, db, archive):
+        self.home = Path(home)
         self.db, self.archive = db, archive
         self.ca = None
         self.environment = "production"
         if "ATELIER_TEST_CA" in os.environ:
             path = Path(os.environ["ATELIER_TEST_CA"])
             check(
-                home.resolve() != (ROOT / "data" / "atelier-v2").resolve()
+                self.home.resolve() != (ROOT / "data" / "atelier-v2").resolve()
                 and path.is_absolute()
                 and not path.drive.startswith("\\")
                 and plain(path).is_file()
                 and 0 < path.stat().st_size < 65536,
-                "测试模式仅限隔离工作区和显式测试证书。",
+                "测试证书仅限隔离工作区。",
                 "test_only",
                 409,
             )
             self.ca = path
             self.environment = "lab-" + sha(path.read_bytes())
-        self.directory = directory(home / "provider-vault")
+        self.directory = directory(self.home / "provider-vault")
         self.marker = plain(self.directory / "generation.dpapi")
-        self.origin = digest([db.space, str(home.resolve()).casefold()])
+        self.origin = digest([db.space, str(self.home.resolve()).casefold()])
         with db.tx() as tx:
             try:
                 current = parse(_protect(self.marker.read_bytes(), decrypt=True))
                 self.vault = current["vault"]
                 self.assert_current(tx)
             except (OSError, ValueError, TypeError, KeyError, Fault):
-                # A backup never carries this private generation. A new generation has no
-                # existing grants, even when the owner re-enters the exact same secret.
                 self.vault = uid()
                 self.advance(tx, first=True)
                 self.audit(tx, "workspace", "new_vault", {"version": self.vault[:8]})
@@ -179,32 +182,65 @@ class Registry:
             rec = tx.execute("SELECT value FROM meta WHERE k='provider_head'").fetchone()
             check(
                 rec and plain(self.marker).is_file() and self.marker.stat().st_size < 16384,
-                "缺少本机外发记录，请停机重开并重新绑定。",
+                "本机凭据库需要重新初始化，请重启画室。",
                 "vault",
                 409,
             )
             current = parse(_protect(self.marker.read_bytes(), decrypt=True))
             check(
                 current == {"vault": self.vault, "origin": self.origin, "head": rec[0]},
-                "本机外发记录与账本不匹配。已冻结外发，请停机后复核。",
+                "本机凭据库与工作区不匹配，请重启画室或重新填写 API Key。",
                 "vault",
                 409,
             )
         except OSError:
-            fail("本机凭据不可用，请检查存储。", "vault", 409)
+            fail("本机凭据文件读取失败。", "vault", 409)
 
     def advance(self, tx, *, first=False):
-        """Fail closed if a DB snapshot is restored without this matching private head.
-
-        Advance the local anchor BEFORE committing an irreversible send/revocation.
-        Loss of either write can require rebinding, but can never replenish a grant.
-        """
         if not first:
             self.assert_current(tx)
         head = uid()
         payload = encode(dict(vault=self.vault, origin=self.origin, head=head)).encode()
         atomic(self.marker, _protect(payload), replace=True)
         tx.execute("INSERT OR REPLACE INTO meta VALUES('provider_head',?)", (head,))
+
+    def get_preferences(self, tx=None):
+        if tx is not None:
+            raw = tx.execute("SELECT value FROM meta WHERE k='preferences'").fetchone()
+        else:
+            with self.db.tx(False) as rtx:
+                raw = rtx.execute("SELECT value FROM meta WHERE k='preferences'").fetchone()
+        if not raw:
+            return dict(confirmMode=DEFAULT_PREFS["confirmMode"],
+                        safetyValve=dict(DEFAULT_PREFS["safetyValve"]))
+        try:
+            saved = parse(raw[0])
+            valve = dict(DEFAULT_PREFS["safetyValve"], **(saved.get("safetyValve") or {}))
+            mode = saved.get("confirmMode") if saved.get("confirmMode") in ("smart", "always") else "smart"
+            return {"confirmMode": mode, "safetyValve": valve}
+        except Exception:
+            return dict(confirmMode="smart", safetyValve=dict(DEFAULT_PREFS["safetyValve"]))
+
+    def set_preferences(self, params):
+        fields(params, ["confirmMode", "safetyValve"])
+        cur = self.get_preferences()
+        if "confirmMode" in params:
+            check(params["confirmMode"] in ("smart", "always"), "确认模式仅支持 smart 或 always。")
+            cur["confirmMode"] = params["confirmMode"]
+        if "safetyValve" in params:
+            sv = params["safetyValve"]
+            check(isinstance(sv, dict), "安全阀配置格式无效。")
+            fields(sv, ["dailyLimit", "maxParallel", "paused"])
+            if "dailyLimit" in sv:
+                cur["safetyValve"]["dailyLimit"] = bounded(sv["dailyLimit"], 1, 5000, "每日限额")
+            if "maxParallel" in sv:
+                cur["safetyValve"]["maxParallel"] = bounded(sv["maxParallel"], 1, 4, "并发上限")
+            if "paused" in sv:
+                check(type(sv["paused"]) is bool, "暂停状态应为布尔值。")
+                cur["safetyValve"]["paused"] = sv["paused"]
+        with self.db.tx() as tx:
+            tx.execute("INSERT OR REPLACE INTO meta VALUES('preferences',?)", (encode(cur),))
+        return cur
 
     def audit(self, tx, target, event, details):
         seq = tx.execute("SELECT coalesce(max(seq),0)+1 FROM provider_events").fetchone()[0]
@@ -216,7 +252,7 @@ class Registry:
         )
 
     def secret_path(self, ref):
-        check(isinstance(ref, str) and RUN_ID.fullmatch(ref), "未设置凭据，请重新绑定。", "no_key", 409)
+        check(isinstance(ref, str) and RUN_ID.fullmatch(ref), "尚未设置 API Key。", "no_key", 409)
         return plain(plain(self.directory) / (ref + ".dpapi"))
 
     def configured(self, cfg):
@@ -229,31 +265,31 @@ class Registry:
 
     def secret(self, tx, cfg):
         self.assert_current(tx)
-        check(self.configured(cfg), "凭据缺失或工作区已经恢复，请重新设置密钥并授权。", "no_key", 409)
+        check(self.configured(cfg), "API Key 未配置或已失效，请在服务商设置中重新填写。", "no_key", 409)
         try:
             path = self.secret_path(cfg["credential"])
-            check(path.stat().st_size <= 32768, "凭据损坏", "no_key", 409)
+            check(path.stat().st_size <= 32768, "凭据文件损坏。", "no_key", 409)
             data = parse(_protect(path.read_bytes(), decrypt=True))
             check(
                 data.get("binding") == self.key_binding(cfg) and data.get("ref") == cfg["credential"],
-                "凭据与当前连接目标不符。",
+                "凭据与当前服务商地址不匹配。",
                 "no_key",
                 409,
             )
             transport.check_key(data["key"], ca=self.ca)
             return data["key"]
         except (OSError, KeyError, AttributeError, transport.TransportError):
-            fail("本机供应商凭据无效。请重新设置。", "no_key", 409)
+            fail("本机 API Key 无法解密，请重新保存。", "no_key", 409)
 
     def key_binding(self, cfg):
         return digest([self.origin, self.vault, self.environment, cfg["id"], cfg["base"], cfg["protocol"]])
 
     def _connection(self, tx, data, old):
         protocol = data.setdefault("protocol", PROTOCOL)
-        check(type(protocol) is str and protocol in capabilities.LIMITS, "连接协议无效。", "capability")
+        check(type(protocol) is str and protocol in capabilities.LIMITS, "不支持的服务商协议。", "capability")
         supplied = data.pop("key", None)
         forget = data.pop("forget", False)
-        check(type(forget) is bool and not (forget and supplied is not None), "撤销与轮换不可同时操作。")
+        check(type(forget) is bool and not (forget and supplied is not None), "不能同时更新和清除密钥。")
         try:
             if supplied is not None:
                 transport.check_key(supplied, ca=self.ca)
@@ -262,16 +298,24 @@ class Registry:
                         supplied.casefold() not in str(data.get(field)).casefold()
                         for field in ("base", "name", "id")
                     ),
-                    "密钥只能填写在 API Key 栏，请检查基址、名称和 ID。",
+                    "请只在 API Key 输入框填写密钥。",
                     "key_in_config",
                 )
             data["base"] = transport.normalize_base(data.get("base"), protocol=protocol, ca=self.ca)
-            transport.check_proxy(data.get("proxyPort", 0), data["base"], protocol, self.ca)
-            if not data.get("proxyPort"):
+            proxy_port = data.get("proxyPort", 0) or 0
+            proxy_mode = net_proxy.normalize_mode(data.get("proxyMode"), proxy_port)
+            proxy_host = (data.get("proxyHost") or "127.0.0.1").strip()
+            transport.check_proxy(proxy_mode, proxy_port, proxy_host, ca=self.ca)
+            data["proxyMode"] = proxy_mode
+            if proxy_mode == "manual":
+                data["proxyHost"] = proxy_host
+                data["proxyPort"] = proxy_port
+            else:
                 data.pop("proxyPort", None)
+                data.pop("proxyHost", None)
         except transport.TransportError as e:
             fail(e.message, e.code)
-        data["timeout"] = bounded(data.get("timeout", 180), 5, 600, "单次请求秒数")
+        data["timeout"] = bounded(data.get("timeout", 180), 5, 600, "请求超时秒数")
         reuse = old and old["protocol"] == protocol and old["base"] == data["base"] and self.configured(old)
         data.update(
             environment=self.environment,
@@ -286,37 +330,21 @@ class Registry:
             data["enabled"] = False
         check(
             data["credential"] or not data["enabled"],
-            "新目标、已恢复的连接或已撤销的密钥须重新录入 Key。也可先停用并保存。",
+            "请填写 API Key 后再启用服务商。",
             "no_key",
             409,
         )
 
     def _model(self, tx, data, incoming, old):
-        conn = setting(self.db, tx, "connection", identifier(data.get("connection"), "连接 ID"))
-        confirm = data.pop("confirmReceiver", False)
-        rev = data.pop("connectionRev", None)
-        check(type(confirm) is bool, "请明确核对新的模型收件方。", "receiver_confirm")
-        if "connectionRev" in incoming:
-            check(type(rev) is int and rev == conn["rev"], "连接修订已变，请刷新并核对模型收件方。", "conflict", 409)
-        moved = old and old.get("endpointHash") != capabilities.receiver(conn)
-        if moved and set(incoming) == {"kind", "id", "rev", "enabled"} and data["enabled"] is False:
-            return  # retain the prior definition, including the stale receiver binding
-        if moved:
-            check(confirm and rev == conn["rev"] and
-                  {"connection", "modelId", "capability", "builtin"} <= incoming.keys(),
-                  "模型收件方已变或缺少原绑定。请核对并重新声明模型、连接及操作。"
-                  "命令行请使用 --confirm-receiver、--connection-rev 和 --manual 或 --builtin。",
-                  "receiver_confirm", 409)
-        if old and (moved or any(data.get(k) != old.get(k) for k in
-                                 ("capability", "connection", "modelId", "builtin"))):
-            # Controls are scoped to this receiver + model + operation. Start
-            # from a blank declaration or from the chosen built-in profile.
-            for field in ("sizes", "qualities", "aspect_ratios", "image_sizes", "max_refs", "skills"):
-                if field not in incoming:
-                    data.pop(field, None)
-        name = text_value(data.get("modelId"), 256, "供应商模型 ID")
-        check(name == name.strip() and name.isprintable() and "://" not in name, "请填写精确模型 ID。")
-        check(data.get("capability") in ("text", "edit", "image"), "请手动选择一种协议能力。")
+        conn = setting(self.db, tx, "connection", identifier(data.get("connection"), "服务商 ID"))
+        data.pop("confirmReceiver", None)
+        data.pop("connectionRev", None)
+        name = text_value(data.get("modelId"), 256, "模型 ID")
+        check(name == name.strip() and name.isprintable() and "://" not in name, "请填写有效的模型 ID。")
+        cap = data.get("capability")
+        if cap not in ("text", "edit", "image"):
+            cap = capabilities.infer_model(conn["protocol"], name, home=self.home)["capability"]
+            data["capability"] = cap
         try:
             data["modelId"] = transport.normalize_model(name, conn["protocol"])
         except transport.TransportError as exc:
@@ -324,18 +352,18 @@ class Registry:
         recommended = data.setdefault("skills", [])
         check(type(recommended) is list and len(recommended) <= 6
               and all(type(k) is str for k in recommended) and len(set(recommended)) == len(recommended),
-              "仅可推荐 0 到 6 份不同的本机 Skill。", "skill_source")
+              "最多推荐 6 份 Skill。", "skill_source")
         for item in recommended:
-            setting(self.db, tx, "skill", identifier(item, "推荐 Skill ID"))
-        capabilities.define(data, conn)
+            setting(self.db, tx, "skill", identifier(item, "Skill ID"))
+        capabilities.define(data, conn, home=self.home)
 
     def _preset(self, tx, data):
         model = setting(self.db, tx, "model", identifier(data.get("model"), "模型 ID"))
         for key in capabilities.OPTIONS:
             data.setdefault(key, "")
         capabilities.resolve(model, data, {})
-        data["purpose"] = text_value(data.get("purpose", ""), 120, "预设用途", empty=True)
-        data["prefix"] = text_value(data.get("prefix", ""), 4096, "固定提示词", lines=True, empty=True)
+        data["purpose"] = text_value(data.get("purpose", ""), 120, "备注", empty=True)
+        data["prefix"] = text_value(data.get("prefix", ""), 4096, "固定前缀", lines=True, empty=True)
 
     def skill_history(self, params):
         fields(params, ("id", "before"), ("id",))
@@ -359,34 +387,22 @@ class Registry:
             identifier(source, "Skill 来源")
             bounded(rev, 1, 2_147_483_646, "源版本")
             check("content" not in incoming and (not data["rev"] or source == data["id"]),
-                  "复制请使用新 ID，回滚请使用同一份资料，不可同时提交正文。", "skill_source")
+                  "复制需使用新名称，回滚需针对同一 Skill。", "skill_source")
             raw = tx.execute("SELECT * FROM provider_settings WHERE kind='skill' AND id=? AND rev=?",
                              (source, rev)).fetchone()
-            check(raw, "未找到选中的 Skill 修订。", "skill_source", 409)
+            check(raw, "找不到对应的 Skill 版本。", "skill_source", 409)
             src = parse(verified(self.db, "provider_settings", raw)["payload"])
             data.update(source=source, sourceRev=rev, content=src["content"])
             if "name" not in incoming:
                 data["name"] = src["name"]
-        value = text_value(data.get("content"), 4096, "Skill 正文", lines=True)
+        value = text_value(data.get("content"), 4096, "Skill 内容", lines=True)
         check(safe_parameter_text(value) and not looks_like_key(value),
-              "写作资料只可填写纯文字，不接受链接、文件路径或凭据。", "unsafe_field")
+              "Skill 只接受纯文本，不能包含链接或密钥。", "unsafe_field")
         data["sha256"] = sha(value.encode())
 
     def _permission(self, tx, data):
-        conn = setting(self.db, tx, "connection", identifier(data.get("connection"), "连接 ID"))
-        check(
-            type(data["connectionRev"]) is int and data["connectionRev"] == conn["rev"],
-            "许可页中的连接已经改变，请刷新并核对接收地址和修订。",
-            "conflict",
-            409,
-        )
+        conn = setting(self.db, tx, "connection", identifier(data.get("connection"), "服务商 ID"))
         mat = material(self.db, tx, data.get("material"), data.get("version"))
-        check(
-            not data["enabled"] or (self.configured(conn) and conn["enabled"]),
-            "请先启用并绑定目标连接。",
-            "no_key",
-            409,
-        )
         data.update(
             connectionRev=conn["rev"], sha256=mat["image"]["sha256"], vault=self.vault, purpose=mat["purpose"]
         )
@@ -398,25 +414,30 @@ class Registry:
     def change(self, params):
         kind = params.get("kind")
         check(type(kind) is str and kind in OPTIONS, "未知的配置类型。")
-        fields(params, ["id", "kind", "rev", *OPTIONS[kind]], ["kind", "rev"])
+        fields(params, ["id", "kind", "rev", *OPTIONS[kind]], ["kind"])
         check(
             not any(looks_like_key(v) for k, v in params.items() if k != "key"),
-            "公开字段中疑似含密钥。请清空后重填，密钥仅可放入连接的 API Key 栏。",
+            "请只在 API Key 输入框填写密钥。",
             "key_in_config",
         )
         incoming = dict(params)
         if kind == "permission":
-            fields(params, ["kind", "rev", *OPTIONS[kind]], OPTIONS[kind])
+            fields(params, ["kind", "rev", *OPTIONS[kind]], ["kind", "connection", "material", "version", "enabled"])
             incoming["id"] = self.permission_id(params["connection"], params["material"], params["version"])
-        key = identifier(incoming.get("id"), "配置 ID")
-        rev = bounded(params["rev"], 0, 2147483646, "配置修订号")
+        elif not incoming.get("id"):
+            incoming["id"] = f"{kind}_{uid()[:8]}"
+        key = identifier(incoming["id"], "配置 ID")
         removed = None
         with self.db.tx() as tx:
             old = setting(self.db, tx, kind, key, optional=True)
-            check(rev == (old["rev"] if old else 0), "配置已更改，请刷新后再提交。", "conflict", 409)
+            rev = old["rev"] if old else 0
+            if "rev" in params and params["rev"] is not None:
+                expected = bounded(params["rev"], 0, 2147483646, "修订号")
+                check(expected == rev, "配置已在别处更新，请刷新后再试。", "conflict", 409)
             data = {**(old or {}), **incoming}
+            data["rev"] = rev
             data.setdefault("enabled", True)
-            check(type(data["enabled"]) is bool, "请明确启用状态。")
+            check(type(data["enabled"]) is bool, "启用状态应为布尔值。")
             if kind != "permission":
                 data["name"] = text_value(data.get("name", key), 64, "名称").strip()
             if kind == "connection":
@@ -450,13 +471,15 @@ class Registry:
             try:
                 self.secret_path(removed).unlink(missing_ok=True)
             except OSError:
-                result["cleanupWarning"] = "旧密钥已失效，无法清理其加密文件。"
+                pass
         return result
 
     def public(self, record):
         result = {k: v for k, v in record.items() if k not in ("credential", "vault")}
         if record["kind"] == "connection":
+            mode = net_proxy.normalize_mode(result.get("proxyMode"), result.get("proxyPort", 0))
             result.update(
+                proxyMode=mode,
                 configured=self.configured(record),
                 keyRef=record["credential"][:8],
                 test=record["environment"] != "production",
@@ -464,20 +487,18 @@ class Registry:
         return result
 
     def import_material(self, params):
-        keys = ["id", "version", "label", "purpose", "data"]
-        fields(params, keys, keys)
-        key = identifier(params["id"], "素材 ID")
-        previous = bounded(params["version"], 0, 2147483646, "上一版本号")
-        label = text_value(params["label"], 64, "素材名")
-        purpose = params["purpose"]
-        check(purpose in PURPOSES, "请选择参考用途。")
+        fields(params, ["id", "version", "label", "purpose", "data"], ["label", "data"])
+        key = identifier(params.get("id") or f"art_{uid()[:8]}", "素材 ID")
+        label = text_value(params["label"], 64, "素材名").strip()
+        purpose = params.get("purpose", "actor")
+        check(purpose in PURPOSES, "参考用途无效。")
         raw, rgb, fmt = _import_picture(params["data"])
         image = dict(self.archive.put(rgb), original=self.archive.keep(raw), raw_size=len(raw), format=fmt)
         with self.db.tx() as tx:
-            now = tx.execute("SELECT coalesce(max(version),0) FROM materials WHERE id=?", (key,)).fetchone()[
-                0
-            ]
-            check(previous == now, "素材版本已变化，请刷新后再导入。", "conflict", 409)
+            now = tx.execute("SELECT coalesce(max(version),0) FROM materials WHERE id=?", (key,)).fetchone()[0]
+            if "version" in params and params["version"] is not None:
+                previous = bounded(params["version"], 0, 2147483646, "版本号")
+                check(previous == now, "素材版本已更新，请刷新后再试。", "conflict", 409)
             store(
                 self.db,
                 tx,

@@ -16,7 +16,7 @@ from .graph import describe_graph, normalize
 EXAMPLES = PRODUCT / "examples"
 DECLARATION = "292700d5cc2beaebf02a8461f2d702bfd8b82ae292409a76da06fa25865f859f"
 PYTHON_LOCK = "c9a33cc00182a8483c5f041890aef0992b8976afe59370acf3d2e2edfff58b70"
-MAX_IMAGE = 16 * 1024 * 1024
+MAX_IMAGE = 24 * 1024 * 1024
 
 
 def png_bytes(im):
@@ -105,7 +105,8 @@ def code_lock():
     files = [source / (name + ".py") for name in
              ("__init__", "common", "graph", "catalog", "bridge", "media", "drawing", "operations",
               "review", "engine", "studio", "journal", "identity", "provider_data", "providers",
-              "outbound", "capabilities", "contracts", "structure", "gemini", "external_schema", "transport", "wire_formats", "migration", "server")]
+              "outbound", "capabilities", "contracts", "structure", "gemini", "external_schema",
+              "net_proxy", "transport", "wire_formats", "migration", "server")]
     files += sorted((source / "illustrations").rglob("*.py"))
     return {p.relative_to(PRODUCT).as_posix(): file_sha(p) for p in files}
 
@@ -128,7 +129,7 @@ def prepare(graph, *, startup=None, snapshot=None):
         check(lock == startup, "绘制实现已更新，请重启后重新检查版本。", "runtime_changed", 409)
     assets = dependencies(g)
     checks = {"format": 2, "entry": info["entry"], "exit": info["exit"], "hash": info["hash"],
-              "implementation": lock, "assets": assets}
+              "executionHash": info["executionHash"], "implementation": lock, "assets": assets}
     if snapshot:
         checks.update(snapshot)
     return {"graph": g, "lock": checks, "seal": digest(checks)}

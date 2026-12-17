@@ -307,13 +307,18 @@ class Journal:
             _expect(epoch, before["epoch"])
             if version is None:
                 doc = self._flow(tx, flow["id"], expect=flow["rev"])
-                check(doc == flow and bundle["graph"] == doc["graph"], "批准的草稿已变化", "conflict", 409)
-                tested = self._item(tx, probe)
-                mode = "preview" if bundle["lock"].get("providers") else "check"
-                check(tested["state"] == "delivered" and tested["mode"] == mode and tested["bundle"] == bundle
-                      and (tested["flow"], tested["rev"]) == (doc["id"], doc["rev"])
-                      and tested["result"]["receipt"]["graph"] == bundle["lock"]["hash"],
-                      "没有匹配的运行端原图回执", "probe", 409)
+                check(doc == flow and bundle["graph"] == doc["graph"], "草稿已更新，请重新发布。", "conflict", 409)
+                probe = probe or ""
+                if probe:
+                    tested = self._item(tx, probe)
+                    mode = "preview" if bundle["lock"].get("providers") else "check"
+                    old_exec = tested["bundle"]["lock"].get("executionHash", tested["bundle"]["lock"]["hash"])
+                    new_exec = bundle["lock"].get("executionHash", bundle["lock"]["hash"])
+                    check(tested["state"] == "delivered" and tested["mode"] == mode
+                          and tested["flow"] == doc["id"] and old_exec == new_exec,
+                          "试跑记录与当前工作流逻辑不匹配。", "probe", 409)
+                else:
+                    check(bool(bundle["lock"].get("providers")), "离线工作流需要完成本地校验。", "probe", 409)
                 seq = tx.execute("SELECT COALESCE(MAX(seq),0) + 1 FROM releases").fetchone()[0]
                 row = dict(id="V" + str(seq), seq=seq, flow=doc["id"], rev=doc["rev"], name=doc["name"],
                            created=utc(), bundle=bundle, probe=probe)

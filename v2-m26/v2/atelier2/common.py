@@ -16,11 +16,11 @@ PRODUCT = Path(__file__).resolve().parent.parent
 ROOT = PRODUCT.parent
 RUNTIME = ROOT / ".local" / "atelier-v2" / "runtime"
 ALIAS = "lca-scene"
-PORT = 18940
+PORT = 18950
 MAX_REQUEST = 8192
 MAX_PROMPT = 32000
 CARD_WIDTH = 1200
-MAX_SIDE = 3200
+MAX_SIDE = 4352
 MAX_BRIEF = 120
 IDENT = re.compile(r"[a-zA-Z][a-zA-Z0-9_-]{0,47}\Z")
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -161,20 +161,20 @@ def home_path():
     # Refuse inherited workspaces before credentials, WAL or discovery are read.
     for candidate in path.parents:
         check(not (candidate / "atelier.sqlite").exists(), "请勿将新工作区放在其他工作区内。", "legacy_home", 409)
-    marker = plain(path / "edition.m24")
+    marker = plain(path / "edition.m25")
     if marker.exists() or any((path / k).exists() for k in ("atelier.sqlite", "credentials", "workspace.json",
                                                             "instance.json", "provider-vault")):
         check(marker.is_file() and marker.stat().st_size == len(EDITION_MARK)
-              and marker.read_bytes() == EDITION_MARK, "这是其他版本或未确认的工作区。请恢复备份到新目录，或清除 ATELIER_V2_HOME。",
+              and marker.read_bytes() == EDITION_MARK, "工作区版本不匹配，请使用对应版本的目录。",
               "legacy_home", 409)
     return path
 
 
-EDITION_MARK = b"atelier-m24-v1\n"
+EDITION_MARK = b"atelier-m25-v1\n"
 
 
 def mark_edition(home, *, scratch=None):
-    p = plain(home / "edition.m24")
+    p = plain(home / "edition.m25")
     try:
         if not p.exists():
             atomic(p, EDITION_MARK, scratch=scratch)
@@ -186,7 +186,7 @@ def mark_edition(home, *, scratch=None):
 
 def legacy_home(path):
     return any(path.is_relative_to(parent / "data" / "atelier-v2")
-               for parent in (ROOT.parent, ROOT.parent / "v2-m2"))
+               for parent in (ROOT.parent, ROOT.parent / "v2-m2", ROOT.parent / "v2-m24"))
 
 
 def atomic(path: Path, data: bytes, *, replace=False, scratch=None):

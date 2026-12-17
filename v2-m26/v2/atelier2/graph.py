@@ -33,18 +33,20 @@ def _data(spec, supplied):
         caption = f["label"]
         if kind == "text":
             text_value(v, f["max"], caption, empty=f.get("optional", False), lines=f.get("multiline", False))
-            if key in ("preset", "skill") and v:
-                identifier(v, "预设 ID" if key == "preset" else "Skill ID")
+            if key in ("preset", "skill", "model") and v:
+                identifier(v, caption)
             if key == "contextKeys" and v:
-                keys = [identifier(k.strip(), "允许外发的上下文字段") for k in v.split(",")]
+                keys = [identifier(k.strip(), "上下文字段") for k in v.split(",") if k.strip()]
                 check(len(set(keys)) == len(keys) <= 16, "上下文字段不能重复，最多 16 项")
-            check(safe_parameter_text(v),
-                  f"{caption}不接受外部地址、脚本或文件路径", "unsafe_field")
+            check(safe_parameter_text(v), f"{caption}包含不支持的内容", "unsafe_field")
             if key == "pattern":
                 check(v.count("{text}") == 1 and not set(v.replace("{text}", "")) & {"{", "}"},
-                      "模板需且仅需一个 {text}，不支持其他变量")
+                      "模板需包含且仅包含一个 {text}")
         elif kind == "choice":
-            check(type(v) is str and v in (a for a, b in f["options"]), f"{caption}选项无效")
+            if key in ("aspect_ratio", "image_size", "size", "quality") and type(v) is str and v:
+                check(capabilities._valid_option(key, v) or v in ("omit", "upstream"), f"{caption}选项无效")
+            else:
+                check(type(v) is str and v in (a for a, b in f["options"]), f"{caption}选项无效")
         elif kind == "bool":
             check(type(v) is bool, f"{caption}应为开关")
         elif kind == "int":
@@ -267,11 +269,20 @@ def portable(document):
     return {**document, "graph": normalize(document["graph"])}
 
 
+def execution_graph(g):
+    """Strip visual layout coordinates so nudging nodes never changes execution semantics."""
+    return {
+        "nodes": [{"id": n["id"], "type": n["type"], "data": n["data"]} for n in g["nodes"]],
+        "edges": g["edges"],
+    }
+
+
 def describe_graph(g):
     ns = g["nodes"]
     def single(short):
         return next(n["id"] for n in ns if n["type"] == PREFIX + short)
-    return dict(hash=digest(g), entry=single("Request"), exit=single("Output"),
+    return dict(hash=digest(g), executionHash=digest(execution_graph(g)),
+                entry=single("Request"), exit=single("Output"),
                 nodes=len(ns), draws=draw_limit(ns), actions=[f'{n["id"]} · {TYPES[n["type"]]["label"]}' for n in ns])
 
 
@@ -375,16 +386,16 @@ def _insert(g, op):
           f"此处仅可插入一个输入和一个输出均为 {kind} 的节点。", "port_type", edge=wire)
     a, b = [n["ui_properties"]["position"] for n in (left, right)]
     x, y = (a["x"] + b["x"]) // 2, (a["y"] + b["y"]) // 2
-    if a["x"] < b["x"] and b["x"] - a["x"] < 516:
+    if a["x"] < b["x"] and b["x"] - a["x"] < 680:
         # Make a column of room, preserving relative positions on its right.
         column = b["x"]
-        shift = 516 - (column - a["x"])
+        shift = 680 - (column - a["x"])
         if max(n["ui_properties"]["position"]["x"] for n in nodes.values()) + shift <= 50_000:
             for n in nodes.values():
                 at = n["ui_properties"]["position"]
                 if at["x"] >= column:
                     at["x"] += shift
-            x = a["x"] + 258
+            x = a["x"] + 340
     positions = [(n["ui_properties"]["position"], 348 if n["type"] == PREFIX + "Output" else 248)
                  for n in nodes.values()]
     for i in range(len(nodes) + 1):
@@ -428,7 +439,7 @@ def edit(graph, op):
         spec = describe(op["type"])
         i = len(g["nodes"])
         g["nodes"].append(node(spec["key"], op.get("id", _fresh(spec["key"].lower())),
-                               op.get("x", i % 5 * 258), op.get("y", i // 5 * 244), **op.get("data", {})))
+                               op.get("x", i % 5 * 340), op.get("y", i // 5 * 280), **op.get("data", {})))
     elif name in ("set", "move"):
         n = _pick(g, [op["id"]])[0]
         if name == "set":
@@ -440,6 +451,14 @@ def edit(graph, op):
         g["nodes"] = [n for n in g["nodes"] if n["id"] not in ids]
         g["edges"] = [e for e in g["edges"] if e["source"] not in ids and e["target"] not in ids]
     elif name == "connect":
+        target_node = next((n for n in g["nodes"] if n["id"] == op["target"]), None)
+        if target_node and target_node["type"] == PREFIX + "Generate" and op["targetHandle"] == "ratio":
+            target_node["data"]["aspect_ratio"] = "upstream"
+        source_node = next((n for n in g["nodes"] if n["id"] == op["source"]), None)
+        if (source_node and source_node["type"] == PREFIX + "LLM"
+                and target_node and target_node["type"] == PREFIX + "Generate"
+                and op["targetHandle"] == "ratio"):
+            source_node["data"]["readDownstream"] = True
         g["edges"].append(edge(op.get("id", _fresh("wire")), op["source"], op["sourceHandle"],
                                op["target"], op["targetHandle"]))
     elif name == "disconnect":
@@ -459,16 +478,16 @@ def template(key):
         return {"nodes": [], "edges": []}
     if key == "layout":
         ns = [node("Request", "start", 0, 0),
-              node("LLM", "rewrite", 258, 0, field="layout", readDownstream=True,
+              node("LLM", "rewrite", 340, 0, field="layout", readDownstream=True,
                    instruction="为这幅画拟定绘图提示词，选择合适的构图比例。"),
-              node("Generate", "paint", 558, 0, aspect_ratio="upstream", image_size="1K"),
-              node("Output", "out", 848, 0)]
+              node("Generate", "paint", 700, 0, aspect_ratio="upstream", image_size="1K"),
+              node("Output", "out", 1040, 0)]
         wires = [("start", "text", "rewrite", "text"), ("rewrite", "text", "paint", "text"),
                  ("rewrite", "f_ratio", "paint", "ratio"), ("paint", "image", "out", "image")]
     elif key == "branch":
-        ns = [node("Request", "start", 0, 120), node("Switch", "split", 258, 120),
-              node("Card", "coast", 516, 0, scene="coast"), node("Card", "sky", 516, 250, scene="sky"),
-              node("Merge", "join", 774, 120), node("Output", "out", 1032, 120)]
+        ns = [node("Request", "start", 0, 140), node("Switch", "split", 340, 140),
+              node("Card", "coast", 680, 0, scene="coast"), node("Card", "sky", 680, 280, scene="sky"),
+              node("Merge", "join", 1020, 140), node("Output", "out", 1360, 140)]
         wires = [("start", "text", "split", "text"), ("split", "hit", "coast", "text"),
                  ("split", "miss", "sky", "text"), ("coast", "image", "join", "hit"),
                  ("sky", "image", "join", "miss"), ("join", "image", "out", "image")]
@@ -481,7 +500,7 @@ def template(key):
                   "jury": [("References", "refs"), ("Template", "shot"), ("Paint", "paint"),
                            ("Judge", "judge"), ("Select", "select")]}[key]
         chain = [("Request", "start"), *middle, ("Output", "out")]
-        ns = [node(kind, id, 258 * i, 0) for i, (kind, id) in enumerate(chain)]
+        ns = [node(kind, id, 340 * i, 0) for i, (kind, id) in enumerate(chain)]
         wires = [(a["id"], next(iter(ports(a, "outputs"))), b["id"], next(iter(ports(b, "inputs"))))
                  for a, b in zip(ns, ns[1:])]
     return normalize({"nodes": ns, "edges": [edge("e" + str(i + 1), *wire) for i, wire in enumerate(wires)]},

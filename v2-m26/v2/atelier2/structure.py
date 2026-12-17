@@ -88,9 +88,12 @@ def parse_output(raw, spec, origin):
             name = row["name"]
             check(not row["required"] or name in obj, "缺少必填字段。", "schema_output")
             if name in obj:
-                value = typed(row, obj[name])
-                if row["id"] in spec.get("restricted", {}):
-                    check(value in spec["restricted"][row["id"]], "取值超出下游授权。", "schema_output")
+                if row["type"] == "enum" and row["id"] in spec.get("restricted", {}):
+                    value = obj[name]
+                    check(type(value) is str and value in spec["restricted"][row["id"]],
+                          "取值超出下游模型允许范围。", "schema_output")
+                else:
+                    value = typed(row, obj[name])
                 values[row["id"]] = value
     except Fault:
         fail("已收到文字。JSON 结构、字段类型、必填项或选项超出允许范围，后续绘图已停止。", "schema_output", 409)

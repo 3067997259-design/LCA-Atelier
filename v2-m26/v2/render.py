@@ -23,8 +23,8 @@ JOB = re.compile(r"[0-9a-f]{32}")
 KEY = re.compile(r"[a-zA-Z0-9._:-]{1,96}")
 STATES = {"queued", "running", "delivered", "failed", "unknown", "rejected"}
 MAX_BODY = 512 * 1024
-MAX_PNG = 16 * 1024 * 1024
-MAX_SIDE = 3200
+MAX_PNG = 24 * 1024 * 1024
+MAX_SIDE = 4352
 UNSAFE_TEXT = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
 REASONS = {
     "legacy_release": "当前发布来自旧版。请在新版画室预演并重新发布。旧单仍可用原键或运行号复领。",
@@ -87,22 +87,22 @@ def local_path(value):
 
 def legacy_home(path):
     return any(path.is_relative_to(parent / "data" / "atelier-v2")
-               for parent in (ROOT.parent, ROOT.parent / "v2-m2"))
+               for parent in (ROOT.parent, ROOT.parent / "v2-m2", ROOT.parent / "v2-m24"))
 
 
 def home_dir():
     requested = Path(os.getenv("ATELIER_V2_HOME", ROOT / "data" / "atelier-v2"))
     if legacy_home(requested):
-        raise Problem(2, "legacy_home", "新版客户端不能使用旧画室工作区。请核对 ATELIER_V2_HOME。")
+        raise Problem(2, "legacy_home", "客户端不能直接连接旧版工作区。")
     home = local_path(requested)
     if len(home.parts) < 3:
         raise Problem(2, "path", "无效的本机画室工作区。")
     if legacy_home(home.resolve()):
-        raise Problem(2, "legacy_home", "新版客户端不能使用旧画室工作区。请核对 ATELIER_V2_HOME。")
+        raise Problem(2, "legacy_home", "客户端不能直接连接旧版工作区。")
     if any((home / k).exists() for k in ("instance.json", "atelier.sqlite", "workspace.json", "credentials")):
-        marker = local_path(home / "edition.m24")
-        if not marker.is_file() or marker.stat().st_size != 15 or marker.read_bytes() != b"atelier-m24-v1\n":
-            raise Problem(2, "legacy_home", "工作区版本标记不符。请核对新版画室目录。")
+        marker = local_path(home / "edition.m25")
+        if not marker.is_file() or marker.stat().st_size != 15 or marker.read_bytes() != b"atelier-m25-v1\n":
+            raise Problem(2, "legacy_home", "工作区版本标记不符。")
     return home
 
 
@@ -114,7 +114,7 @@ def render_identity(home):
     try:
         with local_path(home / "instance.json").open("rb") as fp:
             port = json_object(fp.read(16384))["port"]
-        if type(port) is not int or not 1024 <= port <= 65535 or port in (18740, 18840):
+        if type(port) is not int or not 1024 <= port <= 65535 or port in (18740, 18840, 18940):
             raise ValueError
     except (OSError, KeyError, ValueError, RecursionError):
         raise Problem(3, "offline", "找不到运行中的画室。请先双击 Start-Atelier.cmd。") from None

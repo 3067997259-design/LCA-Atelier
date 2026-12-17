@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from atelier2 import bridge, drawing, engine, graph, media, operations
 from atelier2.catalog import bindings
-from atelier2.common import Fault, digest, uid
+from atelier2.common import MAX_SIDE, Fault, digest, uid
 
 
 def branched(side="hit", second_source="same", index=2, pattern="{text}"):
@@ -79,8 +79,9 @@ class TopologyTest(unittest.TestCase):
     def test_capacity_on_inactive_paths(self):
         # The default publication sample never takes the "海" side. The full
         # graph must still reject an impossible path without rendering it.
+        frame_limit = (MAX_SIDE - 1280) // 128 + 1
         for template, wire, count, data, code in [
-                ("Frame", "e4", 16, dict(width=64), "image_size"),
+                ("Frame", "e4", frame_limit, dict(width=64), "image_size"),
                 ("Template", "e2", 4, dict(pattern="云" * 30 + "{text}"), "text_capacity")]:
             with self.subTest(node=template):
                 draft = graph.template("branch")

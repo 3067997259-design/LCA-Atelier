@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="atelier-session" content="{{SESSION}}">
-  <title>Atelier 画室 · M2.4</title>
+  <title>Atelier 画室</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/models.css">
@@ -13,74 +13,69 @@
 </head>
 <body>
   <main id="splash">
-    <img src="/mark.svg" width="54" alt="">
+    <img src="/mark.svg" width="46" alt="">
     <h1>Atelier 画室</h1>
-    <p id="splashText">正在打开本机工作区…</p>
+    <p id="splashText">正在打开工作区…</p>
   </main>
   <div id="studio" hidden>
     <header id="header">
       <div class="project">
-        <img src="/mark.svg" width="34" height="34" alt="画室">
+        <img src="/mark.svg" class="brand-mark" alt="画室">
         <span class="wordmark">Atelier</span>
         <b class="divider"></b>
-        <button id="flowsBtn" class="plain project-name" data-act="flows" title="打开或新建工作流">
+        <button id="flowsBtn" class="plain project-name" data-act="flows" title="切换或管理工作流">
           <span id="flowName"></span><i data-icon="down"></i>
         </button>
-        <span id="draft" class="rev"></span>
+        <span id="savePill" class="save-pill"></span>
+        <div class="header-undo" id="edits"></div>
       </div>
       <nav aria-label="工作台" id="tabs">
         <button data-tab="canvas" class="selected"><i data-icon="canvas"></i>画布</button>
-        <button data-tab="history"><i data-icon="history"></i>运行记录</button>
+        <button data-tab="history"><i data-icon="history"></i>作品与记录</button>
         <button data-tab="versions"><i data-icon="branch"></i>版本</button>
       </nav>
       <div class="actions">
-        <button id="active" class="plain live" data-tab="versions" title="查看当前入口与回滚"></button>
-        <button class="plain" id="models" data-act="manage" aria-label="模型管理" title="模型管理 · 连接、素材与用量"><i data-icon="tune"></i><span>模型管理</span></button>
-        <b class="divider"></b>
-        <button class="plain icon-only" data-act="help" aria-label="操作指南" title="操作指南与独立调用"><i data-icon="help"></i></button>
-        <button class="soft" data-act="save" id="save"><i data-icon="save"></i><span>保存</span></button>
-        <button class="accent" data-act="publish" id="publish"><i data-icon="publish"></i>发布</button>
+        <button id="active" class="live-capsule" data-tab="versions" title="查看线上发布版本与回滚"></button>
+        <button class="plain" id="models" data-act="manage" title="服务商、模型、素材与安全阀">
+          <i data-icon="sliders"></i><span>模型与设置</span>
+        </button>
+        <button class="soft" data-act="publish" id="publish" title="将当前工作流设为线上入口">
+          <i data-icon="publish"></i><span>发布</span>
+        </button>
+        <button class="plain icon-only" data-act="help" aria-label="快捷键与帮助" title="快捷键与帮助">
+          <i data-icon="help"></i>
+        </button>
       </div>
     </header>
     <main id="workspace">
       <div id="serviceNotice" role="alert" hidden></div>
       <section id="canvas" aria-label="工作流画布">
-        <div id="surface" class="surface" tabindex="0" aria-label="无限画布。右键添加新节点，滚轮缩放，按住空格平移。">
+        <div id="surface" class="surface" tabindex="0" aria-label="工作流画布，双击或右键添加节点，拖入图片添加参考图。">
           <div id="world">
             <svg id="lines" width="1" height="1" aria-label="数据连线"></svg>
             <div id="nodes"></div>
           </div>
           <div id="marquee" hidden></div>
         </div>
-        <aside id="statusTop" class="inline">
-          <div class="cluster tools" id="edits"></div>
-          <span class="save-indicator" id="changes"></span>
-        </aside>
-        <div id="offline"><span class="dot"></span>仅本机 · 离线</div>
+        <div id="wireBubble" hidden></div>
         <div id="selection"></div>
         <aside class="rail cluster" id="rail"></aside>
         <section id="empty" class="empty" hidden>
-          <img src="/mark.svg" width="46" alt="">
-          <h2>从一个请求开始</h2>
-          <p>添加节点，再从圆点拖出连线。</p>
-          <button class="soft" data-act="add-request"><i data-icon="add"></i>添加请求</button>
+          <img src="/mark.svg" width="42" alt="">
+          <h2>空白画布</h2>
+          <p>按 A 添加节点，或直接拖入参考图开始创作。</p>
+          <button class="soft" data-act="add-request"><i data-icon="add"></i>添加提示词输入</button>
         </section>
         <aside class="cluster zoom" id="zoomTools"></aside>
-        <aside class="cluster map" id="map" title="小地图 · 点击移动视野"></aside>
+        <aside class="cluster map" id="map" title="小地图 · 点击定位视野"></aside>
         <aside id="inspector" hidden></aside>
-        <section class="prompt" id="promptBox" aria-label="试跑草稿">
-          <div class="prompt-top inline">
-            <label for="request"><i data-icon="request"></i>试跑请求</label>
-            <button class="plain mini" data-act="context" id="contextBtn">添加上下文</button>
-            <button class="plain mini" data-act="write" title="展开长提示词" aria-label="展开长提示词"><i data-icon="expand"></i></button>
-            <span id="letterCount"></span>
-          </div>
-          <textarea id="request" rows="2" autocomplete="off" spellcheck="false" placeholder="写一句画面描述，例如「海岸灯塔，晚风 0731」"></textarea>
-          <div class="inline prompt-bottom">
-            <div id="last" aria-live="polite"></div>
-            <button class="plain plan" data-act="plan" title="检查图与预计动作，不开始绘制"><i data-icon="eye"></i>预演</button>
-            <button class="accent" id="try" data-act="try" title="保存并试跑草稿 · Ctrl + Enter"><i data-icon="play"></i>试跑</button>
-          </div>
+        <section class="run-dock" id="promptBox" aria-label="快速运行">
+          <button class="plain mini" data-act="context" id="contextBtn" title="场景上下文"></button>
+          <input id="request" class="dock-input" autocomplete="off" spellcheck="false" placeholder="输入画面描述（也可直接在画布节点中编辑）">
+          <button class="plain ib" data-act="write" title="展开多行编辑" aria-label="展开多行编辑"><i data-icon="expand"></i></button>
+          <div id="last" aria-live="polite"></div>
+          <button class="plain" data-act="plan" title="查看发送内容与参数"><i data-icon="eye"></i>预演</button>
+          <button class="accent" id="try" data-act="try" title="运行当前工作流 · Ctrl + Enter"><i data-icon="play"></i>运行</button>
         </section>
       </section>
       <section id="history" class="subpage" hidden></section>

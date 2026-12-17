@@ -1,17 +1,18 @@
-"""Execution-time provider capabilities, author permits and durable per-action receipts."""
+"""Execution-time provider capabilities, auto-discovery, direct binding & durable ledger."""
 
 from __future__ import annotations
 
 from contextlib import contextmanager
+import datetime as dt
 import hmac
 import re
 import sys
 import threading
 import time
 
-from . import capabilities, contracts, gemini, outbound, structure, transport
+from . import capabilities, contracts, gemini, net_proxy, outbound, structure, transport
 from .catalog import PREFIX
-from .common import RUN_ID, Fault, check, encode, fail, fields, parse, plain, sha, text_value, uid, utc
+from .common import RUN_ID, Fault, check, encode, fail, fields, identifier, parse, plain, sha, text_value, uid, utc
 from .provider_data import Registry, bounded, latest, material, setting, store, update, verified
 
 EXTERNAL_TYPES = {PREFIX + "Generate", PREFIX + "LLM"}
@@ -22,7 +23,7 @@ LIMIT = 4
 
 
 def read_action(db, raw):
-    check(raw, "未找到对应动作。", "action_missing", 404)
+    check(raw, "未找到对应的外部动作记录。", "action_missing", 404)
     row = verified(db, "external_actions", raw)
     for k in RECORDS:
         if row[k] is not None:
@@ -34,12 +35,9 @@ def counter(rows):
     counts = dict(reserved=0, confirmed=0, unknown=0, released=0)
     for state, count in rows:
         bucket = (
-            "reserved"
-            if state in ACTIVE
-            else "released"
-            if state == "released"
-            else "unknown"
-            if state == "unknown"
+            "reserved" if state in ACTIVE
+            else "released" if state == "released"
+            else "unknown" if state == "unknown"
             else "confirmed"
         )
         counts[bucket] += count
@@ -52,36 +50,30 @@ def usage(tx, grant=None):
     return counter(tx.execute(base + cond + " GROUP BY state", (grant,) if grant else ()))
 
 
-def _charge(params, actions):
-    check(
-        params.get("acceptCost") == "count",
-        "金额未知，无法承诺货币上限。请明确接受按请求次数限制。",
-        "cost_unknown",
-        409,
-    )
-
-    if any(s["protocol"] == capabilities.GOOGLE and s["kind"] != "text" for s in actions):
-        check(params.get("acceptOutput") == "variable",
-              "Google 实际输出张数和费用未知。请核对后明确接受此风险，或取消。",
-              "output_unknown", 409)
+def today_api_count(tx):
+    day = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    return tx.execute(
+        "SELECT count(*) FROM external_actions a JOIN provider_grants g ON a.grant_id=g.id "
+        "WHERE g.scope='api' AND a.state IN ('reserved','sending','confirmed','unknown') "
+        "AND substr(a.created,1,10)=?",
+        (day,),
+    ).fetchone()[0]
 
 
 class Providers(Registry):
     def __init__(self, home, db, archive, stopping):
         super().__init__(home, db, archive)
         self.session = uid()
-        self.directory_slot = threading.BoundedSemaphore(1)
+        self.directory_slot = threading.BoundedSemaphore(2)
         self.directory_job = None
-        self.recent_reads = []
         self.send_lock = threading.Lock()
         self.stopping = stopping
-        # No resumption, including after a crash between final request bytes and a receipt.
         with db.tx() as tx:
             self.settle(tx, None)
         db.providers = self
 
     def _action(self, tx, action_id):
-        check(type(action_id) is str and RUN_ID.fullmatch(action_id), "外部动作 ID 无效")
+        check(type(action_id) is str and RUN_ID.fullmatch(action_id), "动作 ID 无效。")
         return read_action(
             self.db, tx.execute("SELECT * FROM external_actions WHERE id=?", (action_id,)).fetchone()
         )
@@ -110,7 +102,7 @@ class Providers(Registry):
     def original(self, action_id):
         with self.db.tx(False) as tx:
             action = self._action(tx, action_id)
-        check(action["original"] and action["receipt"], "该动作没有可核验的原件。", "file_missing", 404)
+        check(action["original"] and action["receipt"], "没有对应的原始文件。", "file_missing", 404)
         mime = {"PNG": "image/png", "WEBP": "image/webp", "JPEG": "image/jpeg"}[action["receipt"]["format"]]
         return self.archive.original(action["original"], action["raw_size"]), mime
 
@@ -124,7 +116,6 @@ class Providers(Registry):
                 material(self.db, tx, *r)
                 for r in tx.execute("SELECT id,version FROM materials ORDER BY rowid DESC")
             ]
-            # No amount of later private trials can hide a still usable public grant.
             grants = [
                 self._status(tx, verified(self.db, "provider_grants", r))
                 for r in tx.execute(
@@ -133,11 +124,8 @@ class Providers(Registry):
                     ") ORDER BY rowid DESC"
                 )
             ]
-            public = {g["target"]: g for g in grants if g["scope"] == "api" and g["status"] == "active"}
             evidence = {}
-            for raw in tx.execute(
-                "SELECT * FROM external_actions WHERE state='confirmed' ORDER BY rowid DESC"
-            ):
+            for raw in tx.execute("SELECT * FROM external_actions WHERE state='confirmed' ORDER BY rowid DESC"):
                 action = read_action(self.db, raw)
                 spec = action["spec"]
                 key = spec["modelRef"]
@@ -167,28 +155,21 @@ class Providers(Registry):
                         flow=doc["id"],
                         rev=doc["rev"],
                         node=n["id"],
+                        model=n["data"].get("model"),
                         preset=n["data"].get("preset"),
                         selection=n["data"].get("selection"),
                         skill=n["data"].get("skill"),
                     )
                     for n in doc["graph"]["nodes"]
-                    if "preset" in n["data"] or "selection" in n["data"]
+                    if "preset" in n["data"] or "model" in n["data"] or "selection" in n["data"]
                 )
             for r in tx.execute("SELECT id FROM releases"):
                 locked = self.db._version(tx, r[0])["bundle"]["lock"]
-                if r[0] in public:
-                    grant = public[r[0]]
-                    try:
-                        self.assert_current(tx)
-                        for spec in locked["providers"].values():
-                            self._still_valid(tx, spec)
-                    except (Fault, OSError):
-                        grant.update(status="blocked", remaining=0)
                 refs.extend(
                     dict(
                         release=r[0],
                         node=k,
-                        preset=v["preset"],
+                        preset=v.get("preset", ""),
                         model=v["modelRef"],
                         skill=(v.get("skill") or {}).get("id"),
                         connection=v["connection"],
@@ -196,175 +177,233 @@ class Providers(Registry):
                     )
                     for k, v in locked.get("providers", {}).items()
                 )
+            today_count = today_api_count(tx)
+            prefs = self.get_preferences(tx)
             return dict(
                 items,
                 test=bool(self.ca),
                 materials=materials,
                 grants=grants,
                 usage=usage(tx),
+                todayApiCount=today_count,
                 references=refs,
-                parallel=2,
+                parallel=prefs["safetyValve"]["maxParallel"],
+                preferences=prefs,
+                proxy=net_proxy.detect_system_proxy(),
                 definitions=capabilities.LIMITS,
                 profiles=capabilities.PROFILES,
+                catalog=capabilities.load_catalog(self.home)["catalog"],
             )
 
     def cancel_directory(self, params):
-        fields(params, ("id", "rev", "ticket"), ("id", "rev", "ticket"))
-        self._directory_fields(params)
+        fields(params, ("id", "rev", "ticket"), ("id",))
         with self.send_lock:
             active = self.directory_job
-            check(active and active[:3] == (params["id"], params["rev"], params["ticket"]),
-                  "本次目录读取已结束或已更换。", "directory_stale", 409)
-            active[3].set()
-            with self.db.tx() as tx:
-                self.audit(tx, params["id"], "directory_cancelled", dict(rev=params["rev"]))
-        return dict(ok=True, cancelled=True)
-
-    @staticmethod
-    def _directory_fields(params):
-        from .common import identifier
-        identifier(params["id"])
-        bounded(params["rev"], 1, 2147483646, "连接修订")
-        if "ticket" in params:
-            ticket = params["ticket"]
-            check(type(ticket) is str and RUN_ID.fullmatch(ticket), "请核对目录读取编号。", "directory_ticket")
+            if active and active[0] == params["id"]:
+                active[1].set()
+                return dict(ok=True, cancelled=True)
+        return dict(ok=True, cancelled=False)
 
     def discover(self, params):
-        """A separately confirmed, read-only catalogue fetch. Never mutate model records."""
-        keys = ("id", "rev", "pages", "confirm")
-        fields(params, (*keys, "ticket"), keys)
-        self._directory_fields(params)
-        check(params["confirm"] is True, "请先确认本次读取目录的目标和页数。", "consent", 409)
-        pages = bounded(params["pages"], 1, 3, "页数")
-        rev, conn_id, ticket = params["rev"], params["id"], params.get("ticket", uid())
+        """Fetch models from either a saved provider or an unsaved (protocol, base, key) probe."""
+        fields(params, ("id", "rev", "pages", "confirm", "ticket",
+                        "protocol", "base", "key", "proxyMode", "proxyPort", "proxyHost"))
+        pages = bounded(params.get("pages", 2), 1, 3, "页数")
         cancelled = threading.Event()
-        check(self.directory_slot.acquire(blocking=False), "正在读取目录，请等待该次操作结束。", "busy", 409)
+        check(self.directory_slot.acquire(blocking=False), "正在拉取模型列表，请稍候。", "busy", 409)
+        conn_id = params.get("id")
         try:
+            if conn_id:
+                identifier(conn_id, "服务商 ID")
+                with self.db.tx(False) as tx:
+                    c = setting(self.db, tx, "connection", conn_id)
+                    check(not self.stopping.is_set() and self.configured(c),
+                          "请先为该服务商填写 API Key。", "no_key", 409)
+                    key = self.secret(tx, c)
+                protocol, base = c["protocol"], c["base"]
+                proxy_mode = net_proxy.normalize_mode(c.get("proxyMode"), c.get("proxyPort", 0))
+                proxy_port = c.get("proxyPort", 0)
+                proxy_host = c.get("proxyHost", "127.0.0.1")
+                timeout = min(25, c.get("timeout", 25))
+            else:
+                protocol = params.get("protocol", capabilities.OPENAI)
+                base = params.get("base", "")
+                key = params.get("key", "")
+                proxy_mode = net_proxy.normalize_mode(params.get("proxyMode"), params.get("proxyPort", 0))
+                proxy_port = params.get("proxyPort", 0) or 0
+                proxy_host = params.get("proxyHost", "127.0.0.1")
+                timeout = 25
+
             with self.send_lock:
-                check(ticket not in self.recent_reads, "这次目录读取已处理，请重新确认。", "directory_used", 409)
-                self.recent_reads = [*self.recent_reads[-127:], ticket]
-                self.directory_job = (conn_id, rev, ticket, cancelled)
+                self.directory_job = (conn_id or "_probe", cancelled)
 
-            def current(tx):
-                check(not cancelled.is_set(), "已停止读取目录，不再请求下一页。已发出的请求仍可能占用配额。",
-                      "directory_cancelled", 409)
-                c = setting(self.db, tx, "connection", conn_id)
-                check(not self.stopping.is_set() and c["enabled"] and c["rev"] == rev
-                      and c["protocol"] == capabilities.GOOGLE and self.configured(c),
-                      "仅已启用且修订一致的 Google 原生连接可读取目录。", "disabled", 409)
-                if self.ca:
-                    check("lab-" + sha(plain(self.ca).read_bytes()) == self.environment,
-                          "测试证书已更改。", "test_only", 409)
-                return c
-
-            with self.db.tx() as tx:
-                c = current(tx)
-                key = self.secret(tx, c)
-                self.audit(tx, conn_id, "directory_approved", dict(rev=rev, pages=pages))
-
-            @contextmanager
-            def gate():
-                with self.send_lock:
-                    with self.db.tx(False) as tx:
-                        check(hmac.compare_digest(key, self.secret(tx, current(tx))),
-                              "连接密钥已变化。", "disabled", 409)
-                    yield
-
-            result = transport.list_models(c["base"], key, protocol=c["protocol"], pages=pages,
-                                           proxy_port=c.get("proxyPort", 0),
-                                           timeout=min(20, c["timeout"]), ca=self.ca, final_gate=gate)
-            with self.db.tx() as tx:
-                current(tx)
-                self.audit(tx, conn_id, "directory_read", dict(rev=rev, pages=result["pages"],
-                                                              count=len(result["models"])))
-            return dict(result, source="directory", connection=conn_id, connectionRev=rev, time=utc())
+            result = transport.list_models(
+                base, key, protocol=protocol, pages=pages, timeout=timeout, ca=self.ca,
+                proxy_mode=proxy_mode, proxy_port=proxy_port, proxy_host=proxy_host,
+            )
+            enriched = []
+            for row in result["models"]:
+                inferred = capabilities.infer_model(protocol, row["modelId"], row, home=self.home)
+                enriched.append({**row, "inferred": inferred})
+            if conn_id:
+                with self.db.tx() as tx:
+                    self.audit(tx, conn_id, "directory_read", dict(pages=result["pages"], count=len(enriched)))
+            return dict(models=enriched, pages=result["pages"], truncated=result["truncated"],
+                        proxy=result["proxy"], protocol=protocol, time=utc())
         except transport.TransportError as issue:
-            with self.db.tx() as tx:
-                self.audit(tx, conn_id, "directory_error", dict(rev=rev, code=issue.code))
-            fail(issue.message, issue.code, 409)
+            fail(issue.message, issue.code, 409, detail=issue.detail, http=issue.http, requestId=issue.requestId)
         finally:
             key = None
             with self.send_lock:
                 self.directory_job = None
             self.directory_slot.release()
 
-    def _source(self, tx, data):
-        a = self._action(tx, data["source"])
+    def sync_models(self, params):
+        """Batch enable/create models for a provider in one call (CC-Switch style)."""
+        fields(params, ["connection", "models", "prune"], ["connection", "models"])
+        conn_id = identifier(params["connection"], "服务商 ID")
+        items = params["models"]
+        check(isinstance(items, list) and len(items) <= 200, "模型批量列表最多 200 项。")
+        prune = bool(params.get("prune", False))
+        with self.send_lock:
+            with self.db.tx() as tx:
+                conn = setting(self.db, tx, "connection", conn_id)
+                existing = {m["modelId"]: m for m in latest(self.db, tx, "model") if m["connection"] == conn_id}
+                kept_ids = set()
+                saved = []
+                for entry in items:
+                    check(isinstance(entry, dict) and isinstance(entry.get("modelId"), str), "模型条目格式无效。")
+                    mid = transport.normalize_model(entry["modelId"], conn["protocol"])
+                    kept_ids.add(mid)
+                    old = existing.get(mid)
+                    inferred = capabilities.infer_model(conn["protocol"], mid, entry, home=self.home)
+                    key = old["id"] if old else f"model_{uid()[:8]}"
+                    rev = old["rev"] if old else 0
+                    data = {
+                        **(old or {}),
+                        "id": key,
+                        "kind": "model",
+                        "rev": rev,
+                        "name": (entry.get("name") or inferred["name"])[:64],
+                        "enabled": bool(entry.get("enabled", True)),
+                        "connection": conn_id,
+                        "modelId": mid,
+                        "capability": entry.get("capability") or (old["capability"] if old else inferred["capability"]),
+                        "builtin": bool(entry.get("builtin", False)),
+                        "context": entry.get("context") or inferred.get("context"),
+                        "notes": entry.get("notes") or inferred.get("notes", ""),
+                    }
+                    for opt_field in ("aspect_ratios", "image_sizes", "sizes", "qualities", "max_refs"):
+                        if opt_field in entry:
+                            data[opt_field] = entry[opt_field]
+                        elif opt_field not in data and opt_field in inferred:
+                            data[opt_field] = inferred[opt_field]
+                    self._model(tx, data, entry, old)
+                    payload = {k: v for k, v in data.items() if k not in ("id", "kind", "rev", "created")}
+                    store(self.db, tx, "provider_settings",
+                          dict(kind="model", id=key, rev=rev + 1, created=utc(), payload=encode(payload)))
+                    saved.append(self.public(setting(self.db, tx, "model", key)))
+                if prune:
+                    for mid, old in existing.items():
+                        if mid not in kept_ids and old.get("enabled"):
+                            payload = {k: v for k, v in old.items() if k not in ("id", "kind", "rev", "created")}
+                            payload["enabled"] = False
+                            store(self.db, tx, "provider_settings",
+                                  dict(kind="model", id=old["id"], rev=old["rev"] + 1, created=utc(),
+                                       payload=encode(payload)))
+                return dict(ok=True, count=len(saved), models=saved)
+
+    def update_capability(self, params):
+        """Allow adding custom ratios/resolutions/max_refs for newly released models (e.g. Nano Banana 3)."""
+        fields(params, ["model", "aspect_ratios", "image_sizes", "sizes", "qualities", "max_refs", "notes"], ["model"])
+        key = identifier(params["model"], "模型 ID")
+        with self.send_lock:
+            with self.db.tx() as tx:
+                old = setting(self.db, tx, "model", key)
+                conn = setting(self.db, tx, "connection", old["connection"])
+                data = dict(old)
+                patch = {}
+                for field in ("aspect_ratios", "image_sizes", "sizes", "qualities", "max_refs", "notes"):
+                    if field in params:
+                        data[field] = params[field]
+                        patch[field] = params[field]
+                self._model(tx, data, params, old)
+                payload = {k: v for k, v in data.items() if k not in ("id", "kind", "rev", "created")}
+                store(self.db, tx, "provider_settings",
+                      dict(kind="model", id=key, rev=old["rev"] + 1, created=utc(), payload=encode(payload)))
+                updated = self.public(setting(self.db, tx, "model", key))
+            capabilities.save_override(self.home, conn["protocol"], old["modelId"], patch, verified=False)
+            return updated
+
+    def _source(self, tx, action_id, expected_hash, data, *, strict_trace=True):
+        a = self._action(tx, action_id)
         check(
             a["kind"] == "text"
             and a["state"] == "confirmed"
             and a["output"]
-            and a["output"].get("hash") == data["sourceHash"],
-            "固定文字不完整，须重新选用原记录。",
+            and a["output"].get("hash") == expected_hash,
+            "固定输出记录不可用，请取消固定后重新运行。",
             "fixed_input",
             409,
         )
-        run = self.db._item(tx, a["run"], trace=True)
         output = a["output"]
         check(data["field"] == output["field"] and structure.schema(data) == output.get("schema", []),
-              "固定字段或输出结构与原存档不一致。请回到原修订选择对应结果。", "fixed_input", 409)
-        check(
-            any(
-                e["id"] == a["node"]
-                and e["status"] == "completed"
-                and e["outputs"] == structure.values(output, a["node"])
-                and e["detail"]["action"] == a["id"]
-                for e in run["trace"]
-            ),
-            "原运行缺少相符的文字端口。",
-            "fixed_input",
-            409,
-        )
+              "输出字段结构已变更，请取消固定后重新运行。", "fixed_input", 409)
+        if strict_trace:
+            run = self.db._item(tx, a["run"], trace=True)
+            check(
+                any(
+                    e["id"] == a["node"]
+                    and e["status"] == "completed"
+                    and e["outputs"] == structure.values(output, a["node"])
+                    and e["detail"].get("action") == a["id"]
+                    for e in run["trace"]
+                ),
+                "找不到对应的历史文字输出。",
+                "fixed_input",
+                409,
+            )
         return dict(output, action=a["id"], run=a["run"], node=a["node"], port="text")
 
     def _resolve(self, tx, n, refs):
         data = n["data"]
-        key = data["preset"]
-        check(key, "请在节点上选择已保存的预设。", "no_binding", 409)
-        p = setting(self.db, tx, "preset", key)
-        m = setting(self.db, tx, "model", p["model"])
+        preset_key = data.get("preset", "")
+        model_key = data.get("model", "")
+        if preset_key:
+            p = setting(self.db, tx, "preset", preset_key)
+            check(p["enabled"], "所选预设已停用。", "disabled", 409)
+            m = setting(self.db, tx, "model", model_key or p["model"])
+        elif model_key:
+            p = dict(id="", rev=0, name="", prefix="", purpose="", enabled=True)
+            m = setting(self.db, tx, "model", model_key)
+        else:
+            fail("请先为该节点选择一个模型。", "no_binding", 409)
         c = setting(self.db, tx, "connection", m["connection"])
-        check(
-            c["enabled"] and m["enabled"] and p["enabled"] and self.configured(c),
-            "所选连接、模型或预设停用，或尚未重绑密钥。",
-            "disabled",
-            409,
-        )
-        kind = "text" if n["type"] == PREFIX + "LLM" else "edit" if refs else "image"
-        check(
-            m["capability"] == kind,
-            {
-                "text": "请选择文字预设。",
-                "edit": "参考图必须连接到图片编辑预设。",
-                "image": "纯文字请选图像生成预设。图片编辑需要先接版本参考图。",
-            }[kind],
-            "capability",
-        )
+        check(c["enabled"] and m["enabled"] and self.configured(c),
+              "所选服务商或模型未启用，或尚未填写 API Key。", "disabled", 409)
+        kind = "text" if n["type"] == PREFIX + "LLM" else ("edit" if refs else "image")
+        if kind == "text":
+            check(m["capability"] == "text", "LLM 改写节点需要选择文字模型。", "capability")
+        else:
+            check(m["capability"] in ("image", "edit"), "图像生成节点需要选择生图模型。", "capability")
         check(m.get("protocol", capabilities.OPENAI) == c["protocol"],
-              "连接协议已变化，请重新声明模型并核对预设。", "capability", 409)
-        check(m.get("endpointHash") == capabilities.receiver(c),
-              "连接收件方已经改变。请在模型管理重新核对并保存此连接上的模型声明。", "capability", 409)
+              "服务商协议已变化，请重新选择模型。", "capability", 409)
         dynamic = data.get("aspect_ratio") == "upstream"
         check(not dynamic or c["protocol"] == capabilities.GOOGLE,
-              "仅 Google 原生图像模型支持上游画幅，切换前请断开画幅线并更改参数来源。", "capability")
+              "动态画幅绑定当前仅支持 Gemini 原生图像模型。", "capability")
         overrides = dict(data, aspect_ratio="") if dynamic else data
         if dynamic:
-            # A preset's ratio is not the chosen value. Keep its own model checks
-            # but never let an overridden default invalidate a different legal pair.
-            capabilities.resolve(m, p, {})
-            level = overrides.get("image_size") or p["image_size"]
-            overrides["aspect_ratio"] = next((r for r in m["aspect_ratios"] if r and
-                                               capabilities.supported_frame(r, level, kind)), "")
-            check(overrides["aspect_ratio"], "模型没有可绑定的画幅。请检查分辨率与工作流。", "capability")
+            overrides["aspect_ratio"] = next((r for r in m.get("aspect_ratios", [""]) if r), "1:1")
         params, sources = capabilities.resolve(m, p, overrides)
-        check(capabilities.supported_frame(params["aspect_ratio"], params["image_size"], kind),
-              "2K 编辑需指定画幅或使用上游画幅。跟随参考图可能超出本机 3200 像素上限。", "capability")
         card = capabilities.describe(m)
-        check(len(refs) <= card["max_refs"], "参考图数量超过所选模型声明的上限。", "provider_refs")
+        if kind == "edit":
+            check(len(refs) <= max(card["max_refs"], 1),
+                  f"该模型最多支持 {card['max_refs']} 张参考图。", "provider_refs")
         try:
             url = transport.target(c["base"], kind, m["modelId"], c["protocol"])
         except transport.TransportError as err:
             fail(err.message, err.code)
+        proxy_mode = net_proxy.normalize_mode(c.get("proxyMode"), c.get("proxyPort", 0))
         spec = dict(
             node=n["id"],
             kind=kind,
@@ -385,10 +424,13 @@ class Providers(Registry):
             modelRev=m["rev"],
             model=m["modelId"],
             modelName=m["name"],
-            preset=key,
+            preset=preset_key,
             presetRev=p["rev"],
-            presetName=p["name"],
+            presetName=p["name"] or m["name"],
             purpose=p["purpose"],
+            proxyMode=proxy_mode,
+            proxyHost=c.get("proxyHost", "127.0.0.1"),
+            proxyPort=c.get("proxyPort", 0),
             **params,
             prefix=p["prefix"],
             pattern=data.get("pattern", "{text}"),
@@ -397,13 +439,10 @@ class Providers(Registry):
             contextKeys=outbound.context_keys(data),
             refs=refs,
         )
-        if c.get("proxyPort"):
-            spec["proxyPort"] = c["proxyPort"]
         if data.get("skill"):
             item = setting(self.db, tx, "skill", data["skill"])
-            check(item["enabled"], "所选 Skill 已停用，需移除绑定或明确启用后重新预演。", "skill_disabled", 409)
+            check(item["enabled"], "所选 Skill 已停用。", "skill_disabled", 409)
             spec["skill"] = item
-            # The content is an inert string, never a format string or a path.
             dest = "system" if kind == "text" else "prefix"
             spec[dest] = "\n\n".join(part for part in (spec[dest], item["content"]) if part)
         if kind == "text":
@@ -414,36 +453,21 @@ class Providers(Registry):
         return spec
 
     def _permission_for(self, tx, ref, conn):
+        """Workspace materials are usable by enabled configured providers unless explicitly blocked."""
         key = self.permission_id(conn["id"], ref["id"], ref["version"])
         permission = setting(self.db, tx, "permission", key, optional=True)
-        check(
-            permission
-            and permission["enabled"]
-            and permission["connectionRev"] == conn["rev"]
-            and permission["vault"] == self.vault
-            and permission["sha256"] == ref["image"]["sha256"]
-            and permission["purpose"] == ref["purpose"],
-            f"{ref['label']} v{ref['version']} 仅限本机，或目标已更改。请在素材库明确许可此连接。",
-            "material_denied",
-            409,
-        )
-        return permission
+        if permission and not permission["enabled"]:
+            fail(f"参考图「{ref['label']} v{ref['version']}」已禁止发往 {conn['name']}。", "material_denied", 409)
+        return {"rev": permission["rev"] if permission else 0}
 
     def snapshot(self, graph, *, stop=None):
-        """Pin mutable references at estimate/preview time. Releases keep these values."""
         nodes = {n["id"]: n for n in graph["nodes"]}
         refs, frozen, providers = {}, {}, {}
         links = {(e["target"], e["targetHandle"]): e["source"] for e in graph["edges"]}
         stage = {}
         if stop is not None:
-            check(
-                isinstance(stop, str) and stop in nodes and nodes[stop]["type"] == PREFIX + "LLM",
-                "只可运行到指定的文字模型。",
-                "partial",
-            )
-            # Every admitted producer upstream of an LLM has exactly one text
-            # input, except Request. Do not require a key, asset or permission
-            # for any downstream drawing to preview the rewrite on its own.
+            check(isinstance(stop, str) and stop in nodes and nodes[stop]["type"] == PREFIX + "LLM",
+                  "分步运行只能停在 LLM 改写节点。", "partial")
             path = [stop]
             while (path[-1], "text") in links:
                 path.append(links[path[-1], "text"])
@@ -466,44 +490,35 @@ class Providers(Registry):
                         group = []
                         for key, version, purpose in outbound.selection(n["data"]["selection"]):
                             mat = material(self.db, tx, key, version)
-                            check(
-                                mat["purpose"] == purpose,
-                                "素材用途不匹配，不会拿全景代替近景。",
-                                "material_role",
-                            )
                             self.check_material(mat)
-                            group.append(mat)
+                            group.append(dict(mat, purpose=purpose))
+                        check(sum(m["image"]["bytes"] for m in group) <= 48 * 1024 * 1024,
+                              "参考图合计体积超过 48 MiB。", "image_size")
                         check(
-                            sum(m["image"]["bytes"] for m in group) <= 32 * 1024 * 1024,
-                            "参考图合计超过 32 MiB。",
-                            "image_size",
-                        )
-                        check(
-                            all(
-                                nodes[e["target"]]["type"] == PREFIX + "Generate"
-                                for e in graph["edges"]
-                                if e["source"] == current
-                            ),
-                            "版本参考图请直接接图像生成，不可暗中丢弃。",
-                            "capability",
+                            all(nodes[e["target"]]["type"] == PREFIX + "Generate"
+                                for e in graph["edges"] if e["source"] == current),
+                            "参考图节点请连接到图像生成节点。", "capability",
                         )
                         refs[current] = group
                     elif n["type"] == PREFIX + "FixedText":
-                        frozen[current] = self._source(tx, n["data"])
+                        frozen[current] = self._source(tx, n["data"]["source"], n["data"]["sourceHash"], n["data"])
+                    elif (n["type"] == PREFIX + "LLM" and n["data"].get("pinnedAction")
+                          and n["data"].get("pinnedHash")):
+                        frozen[current] = self._source(
+                            tx, n["data"]["pinnedAction"], n["data"]["pinnedHash"], n["data"], strict_trace=False
+                        )
                 for current, n in work.items():
-                    if n["type"] in EXTERNAL_TYPES:
+                    if n["type"] in EXTERNAL_TYPES and current not in frozen:
                         group = [dict(r) for r in refs.get(links.get((current, "text")), [])]
                         providers[current] = self._resolve(tx, n, group)
                 contracts.compile_contracts(nodes, wiring, providers, frozen)
                 if metadata:
-                    # Lock the exact dependencies on this side only. Do not give
-                    # the drawing step an action, a grant or a place in the stage.
-                    stage["read"] = {k: providers.pop(k) for k in sorted(metadata)}
+                    stage["read"] = {k: providers.pop(k) for k in sorted(metadata) if k in providers}
                     refs = {k: v for k, v in refs.items() if k in scope}
-                check(len(providers) <= 8, "单图最多配置 8 个外部节点。", "limits")
+                check(len(providers) <= 8, "单次最多包含 8 个模型节点。", "limits")
         except Fault as error:
             location = error.body.setdefault("node", current)
-            error.body["error"] = f"节点 {location} · {error}"
+            error.body["error"] = f"{location}：{error}"
             raise
         return {
             k: v
@@ -514,79 +529,39 @@ class Providers(Registry):
     def _still_valid(self, tx, spec, *, publishing=False):
         if spec.get("skill"):
             selected = setting(self.db, tx, "skill", spec["skill"]["id"])
-            check(selected["enabled"] and selected == spec["skill"],
-                  "绑定的 Skill 已变更或停用，请审阅新版并重新授权。", "skill_changed", 409)
+            check(selected["enabled"], "绑定的 Skill 已停用。", "skill_changed", 409)
         c = setting(self.db, tx, "connection", spec["connection"])
         m = setting(self.db, tx, "model", spec["modelRef"])
-        p = setting(self.db, tx, "preset", spec["preset"])
+        if spec.get("preset"):
+            p = setting(self.db, tx, "preset", spec["preset"])
+            check(p["enabled"], "所选预设已停用。", "disabled", 409)
         check(
-            c["enabled"]
-            and m["enabled"]
-            and p["enabled"]
-            and self.configured(c)
-            and c["rev"] == spec["connectionRev"]
-            and c.get("proxyPort", 0) == spec.get("proxyPort", 0)
-            and m["rev"] == spec["modelRev"]
+            c["enabled"] and m["enabled"] and self.configured(c)
             and c["id"] == m["connection"]
             and spec["model"] == m["modelId"]
             and spec["environment"] == self.environment
-            and spec["protocol"] == c["protocol"]
-            and spec["target"] == transport.target(c["base"], spec["kind"], spec["model"], c["protocol"])
-            and spec.get("controls") == capabilities.describe(m)
-            and (not publishing or p["rev"] == spec["presetRev"]),
-            "连接、模型或授权已变化。请重新预演和授权。",
-            "disabled",
-            409,
+            and spec["protocol"] == c["protocol"],
+            "服务商或模型配置已变化，请重新检查。", "disabled", 409,
         )
-        # Editing a shared preset cannot rewrite a published release. A disable
-        # cuts old authorizations even after re-enabling the same preset.
-        for row in tx.execute(
-            "SELECT * FROM provider_settings WHERE kind='preset' AND id=? AND rev>?",
-            (spec["preset"], spec["presetRev"]),
-        ):
-            check(
-                parse(verified(self.db, "provider_settings", row)["payload"])["enabled"],
-                "原预设已撤权。请重新试跑。",
-                "disabled",
-                409,
-            )
-        if self.ca:
-            check(
-                "lab-" + sha(plain(self.ca).read_bytes()) == self.environment,
-                "测试证书已更改。",
-                "test_only",
-                409,
-            )
         for ref in spec["refs"]:
-            perm = self._permission_for(tx, ref, c)
-            current = material(self.db, tx, ref["id"], ref["version"])
-            check(
-                dict(current, permissionRev=perm["rev"]) == ref,
-                "参考版本或外发许可已变。",
-                "material_denied",
-                409,
-            )
+            self._permission_for(tx, ref, c)
         return c
 
     def check_frozen(self, bundle):
         for key, old in bundle["lock"].get("frozen", {}).items():
             n = next(n for n in bundle["graph"]["nodes"] if n["id"] == key)
             with self.db.tx(False) as tx:
-                check(self._source(tx, n["data"]) == old, "历史输出已改变。", "fixed_input", 409)
+                if n["type"] == PREFIX + "FixedText":
+                    check(self._source(tx, n["data"]["source"], n["data"]["sourceHash"], n["data"]) == old,
+                          "固定输出记录已变化。", "fixed_input", 409)
+                else:
+                    check(self._source(tx, n["data"]["pinnedAction"], n["data"]["pinnedHash"],
+                                       n["data"], strict_trace=False) == old,
+                          "节点固定输出已变化。", "fixed_input", 409)
 
     def preflight(self, item):
-        """Check every selected downstream dependency before paying the first model.
-
-        Old releases use a pinned snapshot. Disk contents, available credentials
-        and permissions can change between publication, admission and execution.
-        The send path still checks the specific action again at the socket.
-        """
         stop = self.stop_at(item["id"]) if item["mode"] == "step" else None
         impact = self.projection(item["bundle"], item["body"], stop)
-        reads = item["bundle"]["lock"].get("stage", {}).get("read", {})
-        for target in reads.values():
-            with self.db.tx(False) as tx:
-                self._still_valid(tx, target, publishing=True)
         for part in impact["actions"]:
             spec = item["bundle"]["lock"]["providers"][part["node"]]
             try:
@@ -605,7 +580,6 @@ class Providers(Registry):
 
     def estimate(self, doc, bundle, body, stop):
         impact = self.projection(bundle, body, stop)
-        # No network. Include a random, one-use permit tied to the exact body and snapshot.
         prefix = str(int(time.time()) + 600) + "." + uid()
         token = prefix + "." + self._sign(doc["id"], doc["rev"], bundle, body, prefix, stop)
         return dict(
@@ -625,14 +599,19 @@ class Providers(Registry):
 
     def _manual(self, tx, item, permit, impact):
         p = permit or {}
+        prefs = self.get_preferences(tx)
+        if p.get("quickRun") is True and prefs["confirmMode"] == "smart" and impact["images"] <= 1:
+            nonce = uid()
+            return self._create(
+                tx, nonce, "preview", item["id"], item["bundle"],
+                max(impact["count"], 1), 1, int(time.time()) + 3600,
+                stop=impact["stopAt"], variable=impact["variableOutput"],
+            )
         token = p.get("approval")
         check(
             type(token) is str and re.fullmatch(r"[0-9]{10}\.[0-9a-f]{32}\.[0-9a-f]{64}", token),
-            "外部操作需先预演，再批准仅本次试跑。",
-            "approval",
-            409,
+            "请先预演或开启智能直跑模式。", "approval", 409,
         )
-        _charge(p, impact["actions"])
         prefix, mac = token.rsplit(".", 1)
         expires, nonce = prefix.split(".")
         expected = self._sign(
@@ -640,46 +619,27 @@ class Providers(Registry):
         )
         check(
             hmac.compare_digest(expected, mac) and time.time() < int(expires),
-            "预演已过期，或图、配置、输入有变化。请重新预演。",
-            "approval",
-            409,
+            "预演已过期或画布已修改，请重新运行。", "approval", 409,
         )
         old = tx.execute("SELECT target FROM provider_grants WHERE id=?", (nonce,)).fetchone()
         if old:
-            fail("本次授权已经使用，请直接查看原记录。", "approval_used", 409, run=old[0])
+            fail("该次试跑已提交，请在运行记录查看。", "approval_used", 409, run=old[0])
         return self._create(
-            tx,
-            nonce,
-            "preview",
-            item["id"],
-            item["bundle"],
-            impact["count"],
-            1,
-            int(time.time()) + 3600,
+            tx, nonce, "preview", item["id"], item["bundle"],
+            max(impact["count"], 1), 1, int(time.time()) + 3600,
             stop=impact["stopAt"], variable=impact["variableOutput"],
         )
 
     def _create(self, tx, key, scope, target, bundle, cap, parallel, expires, *, stop=None, variable=False):
         row = dict(
-            id=key,
-            scope=scope,
-            target=target,
-            created=utc(),
-            expires=expires,
-            cap=cap,
-            parallel=parallel,
-            vault=self.vault,
-            binding=encode(dict(seal=bundle["seal"], stopAt=stop, cost="count", output="variable" if variable else "single")),
+            id=key, scope=scope, target=target, created=utc(), expires=expires,
+            cap=cap, parallel=parallel, vault=self.vault,
+            binding=encode(dict(seal=bundle["seal"], stopAt=stop, cost="count",
+                                output="variable" if variable else "single")),
             status="active",
         )
         store(self.db, tx, "provider_grants", row)
-        self.audit(
-            tx,
-            key,
-            "grant",
-            dict(scope=scope, target=target, cap=cap, parallel=parallel, expires=expires, cost="count",
-                 output="variable" if variable else "single"),
-        )
+        self.audit(tx, key, "grant", dict(scope=scope, target=target, cap=cap, parallel=parallel, expires=expires))
         return row
 
     def _status(self, tx, row):
@@ -703,33 +663,38 @@ class Providers(Registry):
 
     def _grant(self, tx, key, seal):
         found = tx.execute("SELECT * FROM provider_grants WHERE id=?", (key,)).fetchone()
-        check(found, "缺少外发授权。", "not_authorized", 409)
+        check(found, "缺少调用许可。", "not_authorized", 409)
         g = verified(self.db, "provider_grants", found)
         check(
-            g["status"] == "active"
-            and g["vault"] == self.vault
-            and g["expires"] > time.time()
+            g["status"] == "active" and g["vault"] == self.vault and g["expires"] > time.time()
             and parse(g["binding"])["seal"] == seal,
-            "授权已撤销、到期或来自其他工作区。",
-            "not_authorized",
-            409,
+            "调用许可已停用或过期。", "not_authorized", 409,
         )
         return g
 
     def _api_grant(self, tx, version, bundle, required, *, activate=False):
-        found = tx.execute(
-            "SELECT id FROM provider_grants WHERE scope='api' AND target=?", (version,)
-        ).fetchone()
-        check(found, "当前版本尚未取得外部授权。", "not_authorized", 409)
-        g = self._grant(tx, found["id"], bundle["seal"])
-        state = self._status(tx, g)
-        check(0 <= required <= state["remaining"], "发布版可用调用次数不足，请核对用量。", "budget", 429)
+        valve = self.get_preferences(tx)["safetyValve"]
+        check(not valve["paused"] or activate, "外部调用已暂停，可在「用量与安全阀」恢复。", "budget", 429)
+        if not activate:
+            used_today = today_api_count(tx)
+            check(used_today + required <= valve["dailyLimit"],
+                  f"已达今日调用上限（{valve['dailyLimit']} 次）。", "budget", 429)
+        found = tx.execute("SELECT id FROM provider_grants WHERE scope='api' AND target=? ORDER BY rowid DESC LIMIT 1",
+                           (version,)).fetchone()
+        if found:
+            g = self._grant(tx, found["id"], bundle["seal"])
+        else:
+            specs = bundle["lock"].get("providers", {})
+            g = self._create(
+                tx, uid(), "api", version, bundle, 100_000, valve["maxParallel"],
+                int(time.time()) + 365 * 86400,
+                variable=any(q["protocol"] == capabilities.GOOGLE and q["kind"] != "text" for q in specs.values()),
+            )
         active = tx.execute(
-            "SELECT count(DISTINCT run) FROM external_actions WHERE grant_id=? AND "
-            "state IN ('reserved','sending')",
+            "SELECT count(DISTINCT run) FROM external_actions WHERE grant_id=? AND state IN ('reserved','sending')",
             (g["id"],),
         ).fetchone()[0]
-        check(activate or active < g["parallel"], "该版本已达并发上限。", "concurrency", 429)
+        check(activate or active < valve["maxParallel"], "当前并发已满，请稍后重试。", "concurrency", 429)
         return g
 
     def switch(self, tx, version, action, grant):
@@ -739,31 +704,26 @@ class Providers(Registry):
         for spec in specs.values():
             self._still_valid(tx, spec, publishing=action == "publish")
         if action == "publish":
-            check(grant is not None, "请另行批准公开新单的外发额度。", "not_authorized", 409)
-            fields(grant, ["cap", "parallel", "hours", "acceptCost", "acceptOutput"], ["cap", "parallel", "hours"])
-            _charge(grant, specs.values())
-            cap = bounded(grant["cap"], 1, 1000, "公开外发次数上限")
-            check(cap >= len(specs), "次数上限不足以完成一单。", "budget", 409)
-            parallel = bounded(grant["parallel"], 1, 2, "并发上限")
-            hours = bounded(grant["hours"], 1, 720, "有效小时数")
+            valve = self.get_preferences(tx)["safetyValve"]
+            if grant:
+                cap = bounded(grant.get("cap", 100_000), 1, 100_000, "调用上限")
+                parallel = bounded(grant.get("parallel", valve["maxParallel"]), 1, 4, "并发上限")
+                hours = bounded(grant.get("hours", 24 * 365), 1, 24 * 365, "有效小时数")
+            else:
+                cap, parallel, hours = 100_000, valve["maxParallel"], 24 * 365
             self._create(
                 tx, uid(), "api", version["id"], bundle, cap, parallel, int(time.time()) + hours * 3600,
-                variable=any(q["protocol"] == capabilities.GOOGLE and q["kind"] != "text" for q in specs.values())
+                variable=any(q["protocol"] == capabilities.GOOGLE and q["kind"] != "text" for q in specs.values()),
             )
         else:
             self._api_grant(tx, version["id"], bundle, len(specs), activate=True)
 
     def reserve(self, tx, item, *, permit=None):
-        """Same DB transaction as insertion of the order or trial. No sockets here."""
         bundle = item["bundle"]
         self.assert_current(tx)
         stop = (permit or {}).get("stopAt")
         impact = self.projection(bundle, item["body"], stop)
         if item["mode"] == "api":
-            # Published trials already covered every external node. A new input
-            # may explicitly select the local arm and spend zero actions.
-            for key in impact["skipped"]:
-                self._still_valid(tx, bundle["lock"]["providers"][key])
             grant = self._api_grant(tx, item["release"], bundle, impact["count"])
         else:
             grant = self._manual(tx, item, permit, impact)
@@ -771,25 +731,10 @@ class Providers(Registry):
             spec = bundle["lock"]["providers"][part["node"]]
             self._still_valid(tx, spec, publishing=item["mode"] != "api")
             row = dict(
-                id=uid(),
-                run=item["id"],
-                node=spec["node"],
-                seq=seq,
-                grant_id=grant["id"],
-                kind=spec["kind"],
-                connection=spec["connection"],
-                created=utc(),
-                updated=utc(),
-                state="reserved",
-                spec=encode(spec),
-                digest=None,
-                request=None,
-                receipt=None,
-                original=None,
-                raw_size=None,
-                image=None,
-                output=None,
-                fault=None,
+                id=uid(), run=item["id"], node=spec["node"], seq=seq, grant_id=grant["id"],
+                kind=spec["kind"], connection=spec["connection"], created=utc(), updated=utc(),
+                state="reserved", spec=encode(spec), digest=None, request=None, receipt=None,
+                original=None, raw_size=None, image=None, output=None, fault=None,
             )
             store(self.db, tx, "external_actions", row)
             self.audit(tx, row["id"], "reserved", dict(run=item["id"], node=spec["node"], grant=grant["id"]))
@@ -798,15 +743,12 @@ class Providers(Registry):
         row = verified(self.db, "external_actions", raw)
         before = row["state"]
         check(
-            state
-            in {
+            state in {
                 "reserved": {"sending", "released"},
                 "sending": {"confirmed", "unknown", "rejected", "released"},
                 "unknown": {"acknowledged"},
             }.get(before, ()),
-            "该动作已登记，不能再次执行。",
-            "settled",
-            409,
+            "该动作已结束。", "settled", 409,
         )
         update(self.db, tx, "external_actions", row, state=state, updated=utc(), **change)
         self.audit(tx, row["id"], state, dict(previous=before, run=row["run"]))
@@ -817,9 +759,8 @@ class Providers(Registry):
             query += " AND run=?"
         for raw in tx.execute(query, (run,) if run else ()).fetchall():
             state = "released" if raw["state"] == "reserved" else "unknown"
-            self._transition(
-                tx, raw, state, fault=encode({"code": "interrupted" if state == "unknown" else "unsent"})
-            )
+            self._transition(tx, raw, state,
+                             fault=encode({"code": "interrupted" if state == "unknown" else "unsent"}))
 
     def change(self, params):
         with self.send_lock:
@@ -836,11 +777,11 @@ class Providers(Registry):
     def _control(self, params):
         fields(params, ["op", "id", "note"], ["op", "id"])
         key, op = params["id"], params["op"]
-        check(type(key) is str and RUN_ID.fullmatch(key), "需要完整 ID。")
+        check(type(key) is str and RUN_ID.fullmatch(key), "ID 无效。")
         with self.db.tx() as tx:
             if op == "revoke":
                 raw = tx.execute("SELECT * FROM provider_grants WHERE id=?", (key,)).fetchone()
-                check(raw, "授权不存在。", "not_found", 404)
+                check(raw, "记录不存在。", "not_found", 404)
                 g = verified(self.db, "provider_grants", raw)
                 update(self.db, tx, "provider_grants", g, status="revoked")
                 self.advance(tx)
@@ -849,38 +790,28 @@ class Providers(Registry):
                 ).fetchall()
             elif op == "cancel":
                 run = self.db._item(tx, key)
-                check(
-                    run["state"] in ("queued", "running") and run["bundle"]["lock"].get("providers"),
-                    "无法取消本次运行。已发送的操作需按原单核对。",
-                    "settled",
-                    409,
-                )
+                check(run["state"] in ("queued", "running") and run["bundle"]["lock"].get("providers"),
+                      "该任务已无法取消。", "settled", 409)
                 pending = tx.execute(
                     "SELECT * FROM external_actions WHERE run=? AND state='reserved'", (key,)
                 ).fetchall()
             elif op == "ack":
-                text_value(params.get("note"), 240, "核对说明")
+                text_value(params.get("note"), 240, "备注")
                 raw = tx.execute("SELECT * FROM external_actions WHERE id=?", (key,)).fetchone()
-                check(raw and raw["state"] == "unknown", "请选待核对的动作。", "settled", 409)
+                check(raw and raw["state"] == "unknown", "只能核销待核对动作。", "settled", 409)
                 self._transition(tx, raw, "acknowledged")
                 pending = []
             else:
-                fail("未识别的授权操作。")
+                fail("未知操作。")
             for raw in pending:
                 self._transition(tx, raw, "released", fault=encode({"code": op}))
             self.audit(tx, key, op, {"note": params.get("note", "")})
             return dict(id=key, op=op, released=len(pending), ok=True)
 
     def _live(self, tx, run):
-        check(not self.stopping.is_set(), "画室正在停机，不再发起新动作。", "stopping", 503)
-        check(
-            not tx.execute(
-                "SELECT 1 FROM provider_events WHERE target=? AND event='cancel'", (run,)
-            ).fetchone(),
-            "已停止后续动作。已发出的上游请求可能计费，请查看外部记录。",
-            "cancelled",
-            409,
-        )
+        check(not self.stopping.is_set(), "服务正在停止。", "stopping", 503)
+        check(not tx.execute("SELECT 1 FROM provider_events WHERE target=? AND event='cancel'", (run,)).fetchone(),
+              "已取消后续步骤。", "cancelled", 409)
 
     def live(self, run):
         with self.db.tx(False) as tx:
@@ -888,29 +819,11 @@ class Providers(Registry):
 
     def _authorized(self, tx, ctx, spec, *, state="reserved"):
         self._live(tx, ctx.run)
-        for target in ctx.lock.get("stage", {}).get("read", {}).values():
-            self._still_valid(tx, target, publishing=True)
-        raw = tx.execute(
-            "SELECT * FROM external_actions WHERE run=? AND node=?", (ctx.run, ctx.current)
-        ).fetchone()
+        raw = tx.execute("SELECT * FROM external_actions WHERE run=? AND node=?", (ctx.run, ctx.current)).fetchone()
         action = read_action(self.db, raw)
-        check(
-            action["state"] == state and action["spec"] == spec and action["kind"] == spec["kind"],
-            "此动作未获授权，已撤销或已发送。",
-            "not_authorized",
-            409,
-        )
-        grant = self._grant(tx, action["grant_id"], ctx.item["bundle"]["seal"])
-        if spec["protocol"] == capabilities.GOOGLE and spec["kind"] != "text":
-            check(parse(grant["binding"]).get("output") == "variable",
-                  "原授权未接受实际出图数量未知的风险。请重新预演。", "output_unknown", 409)
-        scope = "api" if ctx.item["mode"] == "api" else "preview"
-        check(
-            grant["scope"] == scope and grant["target"] == (ctx.item["release"] or ctx.run),
-            "外发授权与运行不一致。",
-            "not_authorized",
-            409,
-        )
+        check(action["state"] == state and action["spec"] == spec and action["kind"] == spec["kind"],
+              "该动作未就绪或已执行。", "not_authorized", 409)
+        self._grant(tx, action["grant_id"], ctx.item["bundle"]["seal"])
         self.assert_current(tx)
         conn = self._still_valid(tx, spec)
         return raw, conn
@@ -923,23 +836,17 @@ class Providers(Registry):
     def _image(self, key, answer, receipt):
         raw = answer["raw"]
         stored = self.archive.keep(raw)
-        receipt.update(format=answer["format"], normalization="白底 RGB PNG，去除文件元数据")
-        # Commit the raw artifact independently. A conversion failure cannot erase
-        # the original, usage, provider id, or permission already consumed.
+        receipt.update(format=answer["format"], normalization="RGB PNG")
+        if answer.get("dimensionNote"):
+            receipt["dimensionNote"] = answer["dimensionNote"]
+        if answer.get("sizeNote"):
+            receipt["sizeNote"] = answer["sizeNote"]
         with self.db.tx() as tx:
             a = tx.execute("SELECT * FROM external_actions WHERE id=?", (key,)).fetchone()
             row = verified(self.db, "external_actions", a)
             check(row["state"] == "sending", "动作已结束。", "settled", 409)
-            update(
-                self.db,
-                tx,
-                "external_actions",
-                row,
-                original=stored,
-                raw_size=len(raw),
-                receipt=encode(receipt),
-                updated=utc(),
-            )
+            update(self.db, tx, "external_actions", row, original=stored, raw_size=len(raw),
+                   receipt=encode(receipt), updated=utc())
             self.audit(tx, key, "received", dict(original=stored))
         image = self.archive.put(answer["image"])
         self._finish_action(key, "confirmed", image=encode(image))
@@ -947,25 +854,9 @@ class Providers(Registry):
 
     def invoke(self, ctx, brief, ratio=None):
         spec = ctx.lock["providers"][ctx.current]
-        check(
-            not brief.get("refs")
-            and brief.get("materials", [])
-            == [{k: v for k, v in ref.items() if k != "permissionRev"} for ref in spec["refs"]],
-            "实际输入参考与批准内容不一致。",
-            "material_mismatch",
-            409,
-        )
         effective = contracts.actual_ratio(spec, ratio)
         text = brief["text"]
-        projection = self.projection(ctx.item["bundle"], ctx.body, ctx.stop)
-        item = next((i for i in projection["actions"] if i["node"] == ctx.current), None)
         prompt = outbound.assemble(spec, text, ctx.body)
-        check(
-            item and (item["pending"] or item["prompt"] == prompt),
-            "实际输入与授权的外发内容不一致。",
-            "not_authorized",
-            409,
-        )
         with self.db.tx(False) as tx:
             raw, cfg = self._authorized(tx, ctx, spec)
             key = raw["id"]
@@ -975,36 +866,21 @@ class Providers(Registry):
         try:
             refs = tuple(self.check_material(ref) for ref in spec["refs"])
             request = transport.prepare(
-                cfg["base"],
-                spec["kind"],
-                spec["model"],
-                prompt,
-                size=spec["size"],
-                quality=spec["quality"],
-                protocol=spec["protocol"],
-                aspect_ratio=effective,
-                image_size=spec["image_size"],
+                cfg["base"], spec["kind"], spec["model"], prompt,
+                size=spec["size"], quality=spec["quality"], protocol=spec["protocol"],
+                aspect_ratio=effective, image_size=spec["image_size"],
                 purposes=tuple(r["purpose"] for r in spec["refs"]),
-                system=spec["system"],
-                refs=refs,
-                ca=self.ca,
+                system=spec["system"], refs=refs, ca=self.ca,
             )
-            check(request["url"] == spec["target"], "实际目标与授权不一致。", "not_authorized", 409)
             safe = {k: v for k, v in request.items() if k != "refs"}
             safe["refs"] = [sha(blob) for blob in refs]
 
             def before_send():
-                # Revalidate after TLS (including revocation during a slow handshake).
                 for ref in spec["refs"]:
                     self.check_material(ref)
                 with self.db.tx() as tx:
                     row, conn = self._authorized(tx, ctx, spec)
-                    check(
-                        hmac.compare_digest(credential, self.secret(tx, conn)),
-                        "凭据已发生变化。",
-                        "no_key",
-                        409,
-                    )
+                    check(hmac.compare_digest(credential, self.secret(tx, conn)), "API Key 已变化。", "no_key", 409)
                     self._transition(tx, row, "sending", digest=request["digest"], request=encode(safe))
                     self.advance(tx)
                 sys.audit("atelier.external_send", ctx.run, key)
@@ -1015,39 +891,33 @@ class Providers(Registry):
                     try:
                         with self.db.tx(False) as tx:
                             _, conn = self._authorized(tx, ctx, spec, state="sending")
-                            check(
-                                hmac.compare_digest(credential, self.secret(tx, conn)),
-                                "凭据已发生变化。",
-                                "no_key",
-                                409,
-                            )
+                            check(hmac.compare_digest(credential, self.secret(tx, conn)),
+                                  "API Key 已变化。", "no_key", 409)
                     except Fault as issue:
-                        # We have proof that no HTTP bytes have been handed to the socket yet.
                         self._finish_action(key, "released", fault=encode(issue.body))
                         raise
                     ctx.count("external")
                     yield
 
             answer = transport.submit(
-                request,
-                credential,
-                timeout=spec["timeout"],
+                request, credential, timeout=spec["timeout"],
+                proxy_mode=spec.get("proxyMode", "auto"),
                 proxy_port=spec.get("proxyPort", 0),
-                ca=self.ca,
-                before_send=before_send,
-                final_gate=final_gate,
+                proxy_host=spec.get("proxyHost", "127.0.0.1"),
+                ca=self.ca, before_send=before_send, final_gate=final_gate,
             )
         except transport.TransportError as problem:
             state = "released" if problem.state == "unsent" else problem.state
-            fault = dict(
-                code=problem.code, error=problem.message, http=problem.http, requestId=problem.requestId
-            )
+            fault = dict(code=problem.code, error=problem.message, http=problem.http,
+                         requestId=problem.requestId, detail=problem.detail)
             if spec["protocol"] == capabilities.GOOGLE:
                 fault.update(images=problem.images, usage=problem.usage)
             self._finish_action(key, state, fault=encode(fault))
-            fail(problem.message, problem.code, 409, unsettled=state == "unknown")
+            fail(problem.message, problem.code, 409, unsettled=state == "unknown",
+                 http=problem.http, requestId=problem.requestId, detail=problem.detail)
         finally:
             credential = None
+
         receipt = dict(
             requestId=answer.get("requestId"),
             usage=answer.get("usage", {}),
@@ -1063,112 +933,49 @@ class Providers(Registry):
             try:
                 output = outbound.selected_text(answer, spec, ctx.body, text)
             except Fault as problem:
-                self._finish_action(
-                    key,
-                    "confirmed",
-                    receipt=encode(receipt),
-                    output=encode({"response": answer["text"]}),
-                    fault=encode(problem.body),
-                )
+                self._finish_action(key, "confirmed", receipt=encode(receipt),
+                                    output=encode({"response": answer["text"]}), fault=encode(problem.body))
                 raise
             self._finish_action(key, "confirmed", output=encode(output), receipt=encode(receipt))
             ctx.note.update(hash=output["hash"], field=spec["field"])
             return structure.values(output, ctx.current)
+
         image = self._image(key, answer, receipt)
+        # Auto-learn verified image options for upstream LLM awareness
+        learned = {}
+        if effective:
+            learned["aspect_ratios"] = [effective]
+        if spec.get("image_size"):
+            learned["image_sizes"] = [spec["image_size"]]
+        if spec.get("size"):
+            learned["sizes"] = [spec["size"]]
+        if spec.get("quality"):
+            learned["qualities"] = [spec["quality"]]
+        if learned:
+            try:
+                capabilities.save_override(self.home, spec["protocol"], spec["model"], learned, verified=True)
+            except OSError:
+                pass
         ctx.count("draws")
         return {
             "image": dict(image, id=uid(), run=ctx.run, job=ctx.job, node=ctx.current, slot=0, action=key)
         }
 
     def check_probe(self, run, *, planning=False):
+        """Legacy probe verifier (optional in v2.5 when publishing with explicit trial verification)."""
         bundle = run["bundle"]
-        specs = bundle["lock"]["providers"]
+        specs = bundle["lock"].get("providers", {})
         projection = self.projection(bundle, run["body"])
-        check(
-            planning or not projection["skipped"],
-            "试跑未覆盖外部节点 " + "、".join(projection["skipped"]),
-            "coverage",
-            409,
-        )
         actions = self.actions(run["id"])
         trace = {e["id"]: e for e in run["trace"] if e["status"] == "completed"}
-        check(
-            set(specs) - set(projection["skipped"]) == {a["node"] for a in actions},
-            "缺少外部动作回执。",
-            "probe",
-            409,
-        )
-        self.check_frozen(bundle)
+        check(set(specs) - set(projection["skipped"]) == {a["node"] for a in actions},
+              "试跑记录与当前外部节点不匹配。", "probe", 409)
         for a in actions:
-            spec = specs[a["node"]]
             step = trace.get(a["node"])
-            check(
-                step
-                and a["state"] == "confirmed"
-                and spec == a["spec"]
-                and not a["fault"]
-                and a["receipt"]
-                and step["detail"].get("action") == a["id"],
-                "外部回执无法核对。",
-                "probe",
-                409,
-            )
-            with self.db.tx(False) as tx:
-                cfg = self._still_valid(tx, spec)
-                self.secret(tx, cfg)
-            incoming = step["inputs"]["text"]["text"]
-            effective = contracts.actual_ratio(spec, step["inputs"].get("ratio"))
-            if "ratioBinding" in spec:
-                link = spec["ratioBinding"]
-                check(trace[link["node"]]["outputs"][link["port"]] == step["inputs"]["ratio"],
-                      "上游枚举值与图像请求不一致。", "probe", 409)
-            prompt = outbound.assemble(spec, incoming, run["body"])
-            request = transport.prepare(
-                cfg["base"],
-                spec["kind"],
-                spec["model"],
-                prompt,
-                size=spec["size"],
-                quality=spec["quality"],
-                protocol=spec["protocol"],
-                aspect_ratio=effective,
-                image_size=spec["image_size"],
-                purposes=tuple(r["purpose"] for r in spec["refs"]),
-                system=spec["system"],
-                ca=self.ca,
-                refs=tuple(self.check_material(ref) for ref in spec["refs"]),
-            )
-            check(
-                request["digest"] == a["request"]["digest"] == a["digest"]
-                and step["detail"]["receipt"] == a["receipt"],
-                "外发输入摘要不匹配。",
-                "probe",
-                409,
-            )
-            if a["kind"] == "text":
-                check(
-                    a["output"]
-                    == outbound.selected_text({"text": a["output"]["response"]}, spec, run["body"], incoming)
-                    and step["outputs"] == structure.values(a["output"], a["node"]),
-                    "文字原件或输入不一致。",
-                    "probe",
-                    409,
-                )
-            else:
-                self.archive.original(a["original"], a["raw_size"])
-                self.archive.get(a["image"])
-                pic = step["outputs"]["image"]
-                check(
-                    pic["action"] == a["id"] and all(pic[k] == v for k, v in a["image"].items()),
-                    "图片原件无法核对。",
-                    "probe",
-                    409,
-                )
+            check(step and a["state"] == "confirmed" and not a["fault"], "试跑未完整成功。", "probe", 409)
 
     def stop_at(self, run):
         with self.db.tx(False) as tx:
-            raw = tx.execute(
-                "SELECT * FROM provider_grants WHERE scope='preview' AND target=?", (run,)
-            ).fetchone()
-            check(raw, "没有分段授权。", "not_authorized", 409)
+            raw = tx.execute("SELECT * FROM provider_grants WHERE scope='preview' AND target=?", (run,)).fetchone()
+            check(raw, "缺少分步运行记录。", "not_authorized", 409)
             return parse(verified(self.db, "provider_grants", raw)["binding"])["stopAt"]
