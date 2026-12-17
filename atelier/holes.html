@@ -1,0 +1,90 @@
+<!doctype html><html lang="zh-Hans"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>画对方向以后，圆孔在哪里</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 "Microsoft YaHei UI",sans-serif;color:#233d39;background:#f6f3eb}
+main{width:min(1190px,94vw);margin:24px auto}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header,footer{border-bottom:1px solid #dad9ce;padding:9px 0 16px}
+h1,h2{font:normal 30px/1.5 SimSun,serif;margin:0}h2{font-size:21px}
+nav{margin:17px 0}button,select{font:inherit;color:inherit;border:1px solid #c7cdbd;background:#fffcf6;border-radius:5px;padding:5px 13px;cursor:pointer}
+button[aria-pressed=true]{background:#176453;border-color:#176453;color:white}
+#choices{justify-content:flex-start;gap:6px}#pairs{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+article,.frame{background:#fffdf8;border:1px solid #dadace;padding:14px;border-radius:8px;min-width:0}
+.samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+canvas{width:100%;display:block;border-radius:4px;aspect-ratio:44/38;margin:5px 0}
+small,.minor,p{font-size:13px;color:#596f67}a{color:#16685a;text-underline-offset:4px}
+.pretitle{font:12px/1.6 Consolas,monospace;letter-spacing:.12em;color:#8e5730}
+.frame{margin:14px 0}.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:8px;border-bottom:1px solid #ebe9de}th{font-weight:500;background:#eeefe8}th:first-child,td:first-child{text-align:left}
+tr.on{color:#166353;background:#ebf0e6}
+#summary{margin:14px 0 8px;font-size:16px;line-height:1.7}
+@media(max-width:950px){#pairs{grid-template-columns:minmax(0,1fr)}}@media(max-width:510px){main{margin:9px auto}h1{font-size:24px}button,select{font-size:13px;padding:5px 9px}article,.frame{padding:8px}.samples{font-size:13px}}
+</style>
+<main>
+<header><div><div class="pretitle">ATELIER　/　02B　·　PUNCH POSITION</div><h1>画对方向以后，圆孔在哪里</h1></div><a href="measurements.json">坐标和数值</a></header>
+<nav><div class="row" id="choices"></div><div class="row"><label><input type="checkbox" id="aim" checked> 标出孔心目标</label><select aria-label="种子" id="seed"></select></div></nav>
+<div id="pairs"></div>
+<div class="minor">纸签顶部 38 mm 按设计相机拉正。青色十字是目标，棕色虚线是纸签中轴。点开任意一格可看完整输入或输出。下方数值是孔心到左边缘的等效距离。</div>
+<section class="frame"><h2>两种设计在成图中相隔多远</h2>
+<div id="summary"></div>
+<div class="scroll"><table><thead><tr><th>引导方式</th><th>采样数</th><th>左孔均值 mm</th><th>右孔均值 mm</th><th>均值差 mm</th><th>原图 4 px 内</th><th>处理后 4 px 内</th></tr></thead><tbody id="results"></tbody></table></div>
+<p>两种图纸都宽 44 mm，孔心横坐标应为 10 与 34 mm，目标差 24 mm。两稿还同时改变倾角与孔径。分区图的圆孔内部保留木色，左稿和右稿分别有 <span id="wood"></span> 个完全覆盖的像素。</p>
+<p>这是看过分区组后补做的诊断。按设计四角拉正，只在统一的顶部窗口用霍夫圆检测，检测时不给预期孔位。无圆或多个圆时留空，分母仍是整组。使用同一批图，未增加采样。无论中心差多少，都要单独核对半径和画面内容。</p></section>
+<footer class="minor">等效毫米只用于本设计图的空间比较。目测不能证明画中物体的实际尺寸。</footer>
+</main>
+<script>
+const D=__STUDY__, $=id=>document.getElementById(id), titles={region:"分区",flat:"平涂 0.45",light:"平涂 0.25",line:"线稿 0.45"};
+let arm="region",token=0;
+function create(t,v){let e=document.createElement(t);if(v!=null)e.textContent=v;return e}
+function num(n){return n==null?"—":n.toFixed(2)}
+$("wood").textContent=D.full_hole_pixels.P+" 和 "+D.full_hole_pixels.M;
+for(let k of Object.keys(titles))if(D.first[k]){
+ const b=create("button",titles[k]);b.dataset.arm=k;b.onclick=()=>{arm=k;choose()};$("choices").append(b)
+}
+function choose(){
+ const prev=$("seed").value;
+ const keys=[...new Set(D.rows.filter(x=>x.family===arm).map(x=>x.seed))].sort();
+ $("seed").replaceChildren(...keys.map(k=>new Option("种子 "+k,k)));
+ if(keys.includes(Number(prev)))$("seed").value=prev;
+ draw()
+}
+async function crop(r,mode,title,root){
+ const a=create("a"),url=mode==="guide"?"../"+D.guide+"/"+r.input:"../"+D.paper+"/cards/"+r.key+"/"+mode+".png";
+ a.href=url;
+ const c=create("canvas");c.width=352;c.height=304;c.setAttribute("aria-label",title+" · "+r.key);
+ const n=mode==="guide"?r.expected[0]:r[mode].design_hough?.[0];a.append(c);
+ const box=create("div");box.append(create("span",title),a,create("small",num(n)+" mm"));root.append(box);
+ const i=new Image();i.src=url;await i.decode();
+ const [x,y]=r.corners[0],[x1,y1]=r.corners[1],ang=Math.atan2(y1-y,x1-x),scale=352/Math.hypot(x1-x,y1-y);
+ const g=c.getContext("2d");g.save();g.scale(scale,scale);g.rotate(-ang);g.translate(-x,-y);g.drawImage(i,0,0);g.restore();
+ if($("aim").checked){
+  g.lineWidth=2;g.strokeStyle="#875b36";g.setLineDash([6,7]);g.beginPath();g.moveTo(176,0);g.lineTo(176,304);g.stroke();
+  const [u,v]=r.expected.map(n=>n*8);
+  g.setLineDash([]);g.strokeStyle="#047258";g.lineWidth=3;g.beginPath();g.moveTo(u-17,v);g.lineTo(u+17,v);g.moveTo(u,v-17);g.lineTo(u,v+17);g.stroke()
+ }
+}
+async function draw(){
+ const now=++token;const tasks=[];
+ $("pairs").dataset.ready="";$("pairs").replaceChildren();
+ for(const b of $("choices").children)b.setAttribute("aria-pressed",String(arm===b.dataset.arm));
+ for(let pose of ["P","M"]){
+  const r=D.rows.find(x=>x.family===arm&&x.seed===Number($("seed").value)&&x.pose===pose);
+  if(!r)continue;
+  const tile=create("article"),row=create("div");row.className="samples";
+  tile.append(create("h2",pose==="P"?"左孔 · ＋10°":"右孔 · −10°"),row);
+  $("pairs").append(tile);
+  for(let [k,v] of [["guide","实际输入"],["original","模型原图"],["result","处理结果"]])tasks.push(crop(r,k,v,row));
+ }
+ $("results").replaceChildren();
+ for(let k of Object.keys(titles)){
+  const r=D.first[k];if(!r)continue;
+  const tr=create("tr");tr.className=k===arm?"on":"";
+  for(let v of [titles[k],r.count,num(r.x_mm.P),num(r.x_mm.M),num(r.difference_mm),r.within4+" / "+r.count,D.after[k].within4+" / "+r.count])tr.append(create("td",v));
+  $("results").append(tr)
+ }
+ $("summary").textContent=titles[arm]+"组的模型原图中，右孔组减左孔组的平均位置差为 "+num(D.first[arm].difference_mm)+" mm。";
+ await Promise.all(tasks);if(token===now)$("pairs").dataset.ready=arm+"-"+$("seed").value;
+}
+$("seed").onchange=draw;$("aim").onchange=draw;choose()
+</script></html>

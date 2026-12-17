@@ -1,0 +1,68 @@
+{
+  "name": "纸舟 · 一次直接出图",
+  "id": "oneBoat",
+  "rev": 1,
+  "graph": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "atelier.local.Request",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "paint",
+        "type": "atelier.local.Generate",
+        "data": {
+          "preset": "",
+          "contextKeys": "",
+          "skill": "",
+          "size": "",
+          "quality": "",
+          "aspect_ratio": "",
+          "image_size": ""
+        },
+        "ui_properties": {
+          "position": {
+            "x": 258,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "out",
+        "type": "atelier.local.Output",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 516,
+            "y": 0
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "start",
+        "sourceHandle": "text",
+        "target": "paint",
+        "targetHandle": "text",
+        "edge_type": "data"
+      },
+      {
+        "id": "e2",
+        "source": "paint",
+        "sourceHandle": "image",
+        "target": "out",
+        "targetHandle": "image",
+        "edge_type": "data"
+      }
+    ]
+  }
+}

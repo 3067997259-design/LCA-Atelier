@@ -1,0 +1,43 @@
+# Local runtimes, caches, and per-edition isolated workspaces (NEVER commit!)
+.local/
+**/.local/
+data/
+**/data/
+credentials/
+**/credentials/
+launch/
+**/launch/
+instance.json
+instance.lock
+*.dpapi
+
+# Virtual environments, Python bytecode, caches
+/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Heavy local run outputs, archives, and reference media/books
+/runs/
+*.sqlite*
+*.safetensors
+*.ckpt
+*.pt
+*.onnx
+*.env
+*.ora
+*.kra
+*.psd
+*.pem
+*.key
+*.log
+*.pdf
+*.epub
+*.zip
+
+# Legacy parallel edition folders on disk (history preserved in Git tags v2.4.0 / v2.5.0)
+/v2-m2/
+/v2-m24/
+/v2-m25/

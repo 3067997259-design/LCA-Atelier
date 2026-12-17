@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: 'self' blob: data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; object-src 'none'">
+<title>从构图到复核 · Atelier 02C</title>
+<style>
+:root{--ivory:#f5f2ea;--ink:#243b3a;--jade:#176857;--ochre:#94622e;--line:#d9d8cc;--card:#fffdf8;--muted:#637470}
+*{box-sizing:border-box}body{background:var(--ivory);color:var(--ink);margin:0;font:14px/1.63 "Microsoft YaHei UI",system-ui,sans-serif}a{color:var(--jade);text-underline-offset:4px;text-decoration-thickness:1px;overflow-wrap:anywhere}
+button,select,.btn{appearance:none;border:1px solid #bdcdc5;color:var(--ink);font:inherit;padding:6px 12px;border-radius:6px;background:var(--card);cursor:pointer}select{appearance:auto;max-width:100%}button:hover,a:hover,select:hover,.btn:hover{color:var(--jade);border-color:var(--jade)}button[aria-pressed=true],.chosen{color:white;background:var(--jade);border-color:var(--jade)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ca8943;outline-offset:2px}
+[hidden]{display:none!important}main,header,footer{width:min(1450px,94vw);margin:auto}header,footer,.row,nav{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.spread,header,footer{justify-content:space-between}header{padding:19px 0 16px;border-bottom:1px solid var(--line)}h1,h2,h3{font:500 32px/1.38 "Songti SC",SimSun,serif;letter-spacing:.04em;margin:0}h1{font-size:clamp(24px,3vw,36px)}h2{font-size:clamp(21px,2vw,27px)}h3{font-size:20px}p{margin:5px 0 10px}small,.mono,.label,.pill{font:12px/1.5 Consolas,monospace;letter-spacing:.05em}.label{color:var(--ochre);letter-spacing:.14em}small,.minor{color:var(--muted)}footer{padding:14px 0 26px;border-top:1px solid var(--line);margin-top:21px}.row.gap{gap:15px}.tabs button{background:none;border:none;color:var(--muted);border-radius:0;padding:4px 1px;border-bottom:2px solid transparent}.tabs button[aria-pressed=true]{color:var(--jade);border-color:var(--jade)}.tabs{gap:19px}.statline{display:grid;grid-template-columns:repeat(5,1fr);margin:12px 0 19px;border-bottom:1px solid var(--line);padding:8px 0 16px}.stat{padding:0 18px;border-left:1px solid var(--line)}.stat:first-child{padding:0;border:0}.stat b{display:block;font:500 27px/1.35 Georgia,serif;color:var(--jade)}.stat span{font-size:12px;color:#65736f}
+#workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,391px);gap:21px}article,aside,section{min-width:0}aside>div,.card{background:var(--card);border:1px solid #e0dfd5;border-radius:9px;padding:15px;margin:0 0 12px}nav{gap:7px}.topbar{margin-bottom:12px}#imageBox{background:#e4dfd3;padding:10px;border-radius:8px;min-width:0;position:relative}canvas{display:block;width:100%;max-height:69vh;object-fit:contain;touch-action:none;cursor:ew-resize}#show{font-size:13px;color:var(--muted);min-height:24px}input[type=range]{accent-color:var(--jade);width:min(410px,48vw);cursor:ew-resize}#slider{display:flex;justify-content:center;align-items:center;gap:12px;margin:7px 0 2px}#status,.pill{background:#e2ede6;padding:3px 9px;display:inline-block;color:#16624e;border-radius:4px}#status.review,.review .pill{color:#9d4e28;background:#f8e5cf}.metric{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:6px;border-top:1px solid #ece8dc;padding:6px 0;text-align:right;font-variant-numeric:tabular-nums}.metric span:first-child{text-align:left}.metric:first-child{border:0}.metric:last-child{padding-bottom:0}.good{color:var(--jade)}.bad{color:#ae4b29}.note{font-size:13px;color:#556763;border-left:3px solid #d3b48e;padding-left:10px;margin:10px 0 0}.links{display:flex;gap:9px 15px;flex-wrap:wrap;font-size:13px;margin-top:10px}#film{display:flex;align-items:flex-start;flex-wrap:nowrap;gap:8px;overflow-x:auto;padding:9px 0 12px;scrollbar-color:#82988d #e1ded3}#film button{min-width:100px;padding:4px;line-height:1.25;font-size:12px}#film img{display:block;width:90px;height:90px;margin:0 auto 4px;border-radius:3px}#film button.chosen img{opacity:.94}
+#gridActions{margin:16px 0 13px}#gallery{display:grid;gap:10px;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr))}#gallery button{padding:6px;border:1px solid var(--line);text-align:left;font-size:14px;min-width:0;overflow:hidden}#gallery img{width:100%;display:block;aspect-ratio:1;object-fit:contain;margin:0 0 5px;border-radius:4px;background:#f3efe7}#gallery .caption{padding:2px 4px;display:flex;flex-wrap:wrap;gap:1px 6px;justify-content:space-between;align-items:center}#gallery .caption b{font-weight:500}#gallery .caption small{font-size:11px}#gridnotes{font-size:13px;margin:11px 0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{font-weight:500;color:#4c615e;background:#f2f0e7}td,th{padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid #e6e3d7}td:first-child,th:first-child{text-align:left}.scroll{overflow:auto;margin:10px 0 5px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.notice{font-size:13px;color:#735135}#audit h2{margin-bottom:9px}#audit .pair>div{min-width:0}.sample{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}.sample img{width:100%;display:block}.sample a{text-decoration:none}.sample p{font-size:13px}#busy{color:#8e4128}.captionline{margin-top:8px}#guides input{accent-color:var(--jade)}
+@media(min-width:1650px){#workspace{grid-template-columns:minmax(0,1fr) 410px}}
+@media(max-width:1000px){#workspace,.pair{grid-template-columns:minmax(0,1fr)}#gallery{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{padding:0 9px}canvas{max-height:none}}
+@media(max-width:620px){header{padding:14px 0}.statline{grid-template-columns:repeat(3,1fr);gap:9px;padding:5px 0 13px}.stat:nth-child(4){border:none;padding:0}.stat b{font-size:23px}#gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#gallery button{padding:4px;font-size:13px}#imageBox{padding:4px}button,.btn,select{padding:6px 9px;font-size:13px}aside>div,.card{padding:12px}.sample{grid-template-columns:1fr 1fr}.tabs{gap:15px}#workspace{gap:12px}.captionline{gap:3px}#slider{font-size:12px}}
+.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:15px 0 12px}
+.tri a{display:block;overflow:hidden;position:relative;border-radius:6px;background:#eae6da;cursor:zoom-in}
+.tri img{display:block;width:100%;height:auto;aspect-ratio:1}
+.tri .badge{position:absolute;top:7px;left:7px;z-index:1;font-size:12px;line-height:1.4;padding:4px 9px;background:rgba(248,247,241,.94);border:1px solid #d4d2c5;border-radius:4px;color:#264440}
+.tri .tiny{font-size:13px;font-variant-numeric:tabular-nums;margin:7px 0}
+#gain select{max-width:100%}
+#gain .legend{font-size:13px;margin:8px 0 0}
+#gain .card{margin-top:14px}
+#gain input{accent-color:var(--jade)}
+#gain table .on td{color:#155448;background:#ecf1e9}
+#gallery .second{color:#8b4427;display:block;padding:0 4px 4px;font-size:12px}
+#gallery .second.keep{color:#12694c}
+#stats{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:900px){#stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.stat:nth-child(4){border:none;padding:0}}
+@media(max-width:680px){.tri{grid-template-columns:minmax(0,1fr)}#gain .tri .tiny{margin:4px 0}.stat span{font-size:11px}.tri .badge{font-size:11px}}
+</style>
+</head>
+<body>
+<header><div><div class="label">ATELIER / 02C　·　COMPOSITION STUDIES</div><h1>从构图到复核</h1></div>
+<nav id="tabs" class="tabs"><button data-tab="detail">对照台</button><button data-tab="grid">原图画廊</button><button data-tab="gain" id="gainTab">采样对照</button><button data-tab="audit">试验记录</button></nav>
+<div id="quick" class="row gap"></div></header>
+<main>
+<div class="statline" id="stats"></div>
+<section id="detail" hidden>
+<div class="row topbar spread"><nav><select id="group" aria-label="画面组别"></select><select id="decision" aria-label="结果筛选"><option value="all">全部处理结果</option><option value="keep">首轮检测通过</option><option value="corrected">局部修复</option><option value="review">保留待审</option></select><select id="choice" aria-label="选择原图"></select></nav>
+<div class="row"><button id="prev" aria-label="上一张">←</button><small id="counter"></small><button id="next" aria-label="下一张">→</button></div></div>
+<div id="none" hidden>这一组没有符合筛选条件的图。</div>
+<div id="workspace"><article>
+<div class="row spread topbar"><nav id="modes"></nav><div id="guides" class="row"><button id="zoom" aria-pressed="false">看局部</button><label><input type="checkbox" id="outline"> 叠加设计</label></div></div>
+<div id="imageBox"><canvas id="picture" width="1024" height="1024" aria-label="原图与纠正结果，拖动分隔线比较"></canvas></div>
+<div id="slider"><span>原图</span><input type="range" id="ratio" min="0" max="100" value="46" aria-label="显示原图的百分比"><span>处理后</span></div>
+<div class="row spread captionline"><span id="show"></span><small id="speed"></small></div>
+<div id="busy" role="alert"></div>
+</article>
+<aside>
+<div><div class="row spread"><small id="id"></small><span id="status"></span></div>
+<h2 id="title"></h2><div class="minor" id="subtitle"></div><div id="reading"></div><p class="note" id="note"></p></div>
+<div><div class="row spread"><h3>局部修改</h3><span id="method" class="minor"></span></div>
+<div id="edits"></div><div class="links" id="links"></div></div>
+<div><h3>判断依据</h3><p id="rule" class="minor"></p><div class="links" id="resources"></div></div>
+</aside></div>
+<section id="film"></section>
+</section>
+<section id="grid" hidden><div class="row spread" id="gridActions"><nav id="gridFilters"></nav>
+<div class="row"><select id="seed" aria-label="种子"><option value="">三个种子</option><option>1729</option><option>2718</option><option>3141</option></select><button id="post" aria-pressed="false">显示处理后</button></div></div>
+<div id="gallery"></div><p class="minor" id="gridnotes"></p></section>
+<section id="gain" hidden>
+<div class="row spread">
+ <div><h2>采样多画了什么</h2><div class="minor" id="series"></div></div>
+ <nav><button id="pairPrev" aria-label="上一幅对照">←</button><select id="pair" aria-label="采样对照"></select><button id="pairNext" aria-label="下一幅对照">→</button>
+ <label><input id="magnify" type="checkbox"> 同步放大</label><button id="inspect">查看原图与修复</button></nav>
+</div>
+<div class="tri" id="triples"></div>
+<p class="minor legend">三幅都使用同一份输入稿。中间只经过分块 VAE 编码和解码，右边经过扩散采样，未加任何局部修复。开启同步放大后，在任意一幅上移动指针可对齐查看。点击图片打开原文件。</p>
+<div class="card"><div class="row spread"><h3>同一条件下的平均像素差</h3><a id="pairData">测量数据</a></div>
+<div id="families"></div>
+<p class="minor legend">前三列差值为每个色道的平均绝对差，范围为 0 到 255。末列计算采样图与编解码图之间任一色道差值超过 16 的像素比例。差值包含噪声、细节与色调变化，不能代表美感或创造力。相同输入的编解码图跨种子复用。</p></div>
+</section>
+<section id="audit" hidden></section>
+</main>
+<footer><span>开发样本 · 均为候选 · 无自动采用</span><div class="row gap" id="downloads"></div></footer>
+<script>
+"use strict";
+const D=__BATCH__,start="__DEFAULT__";
+const $=id=>document.getElementById(id),create=(tag,text,cl)=>{let x=document.createElement(tag);if(text!=null)x.textContent=text;if(cl)x.className=cl;return x};
+const append=(p,...items)=>{for(let x of items)p.append(x);return p};
+function link(text,url){let a=create("a",text);a.href=url;return a}
+function links(id,pairs){$(id).replaceChildren(...pairs.map(([text,url])=>link(text,url)))}
+function button(text,fn){let b=create("button",text);b.onclick=fn;return b}
+function press(b,v){b.setAttribute("aria-pressed",String(v))}
+function fmt(n,d=1){return n==null?"—":Number(n.toFixed(d)).toString()}
+function pct(n){return n==null?"—":fmt(n*100)+"%"}
+function pic(url,title){let img=create("img");img.alt=title;img.src=url;img.decoding="async";return img}
+const statusNames={keep:"首轮检测通过",corrected:"局部修复",review:"保留待审",plate:"空桌参照"};
+const tools={txt:"仅条件",flat:"平涂引导",region:"区域适配器",both:"分区与深度",depth:"深度适配器",line:"结构线引导"};
+const study=D.calibration, paired=D.cards.filter(c=>study?.pairs[c.key]);
+const surfaceName={keep:"茶面保留",candidate:"茶面另存候选",review:"茶面待审"};
+const earlyStatus=c=>c.suite==="cup"&&c.decision==="keep"?"轮廓通过":statusNames[c.decision];
+if(!study)$("gainTab").hidden=true;
+else{
+ const options=paired.map(c=>new Option(c.title+"　"+c.seed,c.key));
+ $("pair").replaceChildren(...options);
+ $("pair").value=(paired.find(c=>c.arm==="formH")||paired[0]).key;
+ $("pairData").href="../"+study.name+"/results.json";
+ $("series").textContent=study.controls+" 张输入稿  /  "+paired.length+" 张采样图  /  编解码独立实测 "+fmt(study.seconds)+" 秒";
+ $("pair").onchange=gain;
+ const shift=step=>{$("pair").selectedIndex=($("pair").selectedIndex+step+paired.length)%paired.length;gain()};
+ $("pairPrev").onclick=()=>shift(-1);
+ $("pairNext").onclick=()=>shift(1);
+ $("magnify").onchange=gain;
+ $("inspect").onclick=()=>{selected=paired[$("pair").selectedIndex];$("group").value=$("decision").value="all";chooseTab("detail");window.scrollTo(0,0)};
+}
+function gain(){
+ const c=paired[$("pair").selectedIndex], row=study.pairs[c.key], root=$("triples");
+ const assets=[
+  ["输入稿","../"+study.run+"/input/"+row.source,(c.mode==="line"?"线稿":"平涂")+"　·　1024 × 1024"],
+  ["只做编解码","../"+study.run+"/output/"+row.reconstruction,"相对输入稿　"+fmt(row.codec_vs_input.mae,2)+" 级"],
+  ["实际采样",c.raw,"相对中图　"+fmt(row.model_vs_codec.mae,2)+" 级　·　降噪 "+c.dn]
+ ];
+ root.replaceChildren();
+ const magnify=(x,y)=>{
+  const on=$("magnify").checked;
+  for(let v of root.querySelectorAll("img")){
+   v.style.transformOrigin=(x*100)+"% "+(y*100)+"%";
+   v.style.transform=on?"scale(3.5)":"none"
+  }
+ };
+ for(let [title,src,caption] of assets){
+  const a=link("",src);
+  append(a,create("span",title,"badge"),pic(src,c.key+" "+title));
+  a.onpointermove=e=>{
+   if(!$("magnify").checked)return;
+   let b=a.getBoundingClientRect();magnify((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height)
+  };
+  root.append(append(create("div"),a,create("div",caption,"tiny")))
+ }
+ const names={flat:"纸签 · 平涂 0.45",form:"杯勺 · 平涂 0.45",line:"纸签 · 线稿 0.45",light:"纸签 · 平涂 0.25"};
+ const rows=Object.entries(study.groups);
+ const tab=table(["条件","采样图","编解码与输入","采样与输入","采样与编解码","超过 16 级"],rows.map(([k,g])=>[names[k]||k,g.count,fmt(g.codec_vs_input.mae,2),fmt(g.model_vs_input.mae,2),fmt(g.model_vs_codec.mae,2),pct(g.model_vs_codec.over16)]));
+ tab.querySelectorAll("tbody tr").forEach((t,i)=>t.classList.toggle("on",rows[i][0]===row.family));
+ $("families").replaceChildren(tab);
+ magnify(...(c.suite==="cup"?[.5,.4]:[.78,.29]));
+ root.dataset.key=c.key;
+}
+
+const filters=[["main","书签对照",["shared","regionP","regionM","flatP","flatM"]],["position","物件位置",["R","E","up","down"]],["ink","线稿与平涂",["lineP","lineM","lightP","lightM","flatP","flatM"]],["cups","杯勺对照",["mug","mapH","mapL","formH","formL"]],["zonly","深度与底图",["zH","zL","plate","lateH","lateL"]],["all","全部首图",Object.keys(D.labels)]].filter(f=>D.cards.some(c=>f[2].includes(c.arm)));
+const matrix=[["main","书签轮廓"],["position","位置"],["ink","线稿与平涂"],["cups","杯与勺"],["zonly","深度与底图"]];
+let filter=filters[0][0],post=false,mode="compare",selected=D.cards.find(x=>x.arm==="regionP"&&x.decision==="corrected")||D.cards[0],view=start,active=[],zoom=false,generation=0;
+const ctx=$("picture").getContext("2d"),cache=new Map();
+function imageOf(url){
+ if(cache.has(url))return cache.get(url);
+ if(cache.size>=14)cache.delete(cache.keys().next().value);
+ const promise=new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error("无法读取本机图片 "+url));img.src=url});
+ cache.set(url,promise);return promise
+}
+links("quick",[["三维起稿台 ↗","../"+D.studio+"/index.html"],["茶杯 KRA","../"+D.tea+"/tea.kra"]]);
+if(D.opaque)$("quick").append(link("茶面复核 ↗","../"+D.opaque+"/index.html"));
+if(D.holes)$("quick").prepend(link("孔位复测 ↗","../"+D.holes+"/index.html"));
+if(D.route)$("quick").prepend(link("五次摆放 ↗","../"+D.route+"/index.html"));
+if(D.placement)$("quick").prepend(link("局部移动 ↗","../"+D.placement+"/index.html"));
+const files=[["完整数据","results.json"],["书签明细","../"+D.paper+"/results.csv"],["几何交叉核对","../"+D.parity+"/agreement.json"]];
+if(D.cup)files.push(["杯勺明细","../"+D.cup+"/results.csv"]);
+links("downloads",files);
+for(const [num,label] of [[D.stats.new_pictures,"本轮首图"],[D.stats.old_pictures,"历史复测"],[D.outcomes.keep||0,"首轮检测通过"],[D.outcomes.corrected||0,"局部修复"],[D.outcomes.review||0,"首轮待审"],[D.cards.filter(c=>c.decision==="plate").length,"空桌 · 免评"]]){
+ $("stats").append(append(create("div",null,"stat"),create("b",num),create("span",label)))
+}
+function chooseTab(x){
+ view=x;
+ for(let btn of $("tabs").children){press(btn,x===btn.dataset.tab);$(btn.dataset.tab).hidden=x!==btn.dataset.tab}
+ if(view==="detail")populate();else if(view==="grid")grid();else if(view==="gain")gain();else audit()
+}
+for(let b of $("tabs").children)b.onclick=()=>chooseTab(b.dataset.tab);
+for(const [key,name,arms] of [...filters].reverse())$("group").append(new Option(key==="all"?"全部组别":name,key));
+$("group").value="all";
+function pick(r){selected=r;mode="compare";zoom=false;$("outline").checked=false;$("choice").value=r.key;present()}
+function populate(){
+ const f=filters.find(x=>x[0]===$("group").value);
+ active=D.cards.filter(x=>f[2].includes(x.arm)&&($("decision").value==="all"||$("decision").value===x.decision));
+ $("choice").replaceChildren(...active.map(x=>new Option(x.title+"　"+x.seed,x.key)));
+ $("workspace").hidden=!active.length;$("none").hidden=!!active.length;
+ $("prev").disabled=$("next").disabled=!active.length;
+ $("film").replaceChildren(...active.map(x=>{
+  let b=button("",()=>pick(x));b.dataset.key=x.key;
+  let thumb=pic(x.raw,x.title);thumb.loading="lazy";return append(b,thumb,create("span",x.key))}));
+ if(active.length)pick(active.includes(selected)?selected:active[0]);else $("counter").textContent="0 / 0";
+}
+$("group").onchange=$("decision").onchange=populate;
+$("choice").onchange=()=>pick(active.find(x=>x.key===$("choice").value));
+function step(i){if(active.length)pick(active[(active.indexOf(selected)+i+active.length)%active.length])}
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
+document.onkeydown=e=>{if(view!=="detail"||/INPUT|SELECT/.test(e.target.tagName))return;if(e.key==="ArrowLeft")step(-1);if(e.key==="ArrowRight")step(1)};
+function metric(root,values){
+ let r=create("div",null,"metric");for(let x of values)r.append(create("span",x));root.append(r)
+}
+function present(){
+ let c=selected,paper=c.suite==="paper",plain=c.arm==="plate";
+ let i=active.indexOf(c);$("counter").textContent=(i+1)+" / "+active.length;
+ for(let t of $("film").children)t.classList.toggle("chosen",t.dataset.key===c.key);
+ $("film").scrollLeft=Math.max(0,i*108-230);
+ $("id").textContent="SEED "+c.seed+" · "+c.arm;$("title").textContent=c.title;
+ $("subtitle").textContent=(c.legacy?"历史首图 · ":"本轮首图 · ")+tools[c.mode]+(c.dn<1?" · 降噪 "+c.dn:c.end?" · 前 "+Math.round(c.end*100)+"%":"");
+ $("status").textContent=earlyStatus(c)+(c.surface?" · "+surfaceName[c.surface.decision]:"");
+ $("status").className=c.surface?.decision==="review"?"review":c.decision;
+ $("speed").textContent=fmt(c.secs)+" s　·　"+fmt(c.gpu/1024,2)+" GiB";
+ $("reading").replaceChildren();
+ if(!plain){
+  metric($("reading"),[paper?"偏差 / px":"轮廓证据","原图","处理后"]);
+  if(paper){
+   for(let [k,v] of [["corner","最大角点偏差"],["hole","孔心偏差"],["radius","半径偏差"],["dx","下端横移量"]])metric($("reading"),[v,fmt(c.first[k]),fmt(c.last[k])])
+  }else{
+   for(let [k,v] of [["silhouette","杯身"],["handle","杯柄"],["rim","杯沿"],["spoon","勺子"],["liquid","茶面"],["buried","隐藏线残留 ↓"]])metric($("reading"),[v,pct(c.before.scores[k].fraction),pct(c.after.scores[k].fraction)])
+  }
+ }
+ $("note").textContent=plain?"独立生成的空桌底图，不参加杯勺评分。":c.decision==="keep"?"在本题的检测阈值内，保留生成图。":c.decision==="review"?"证据不足或整体偏差过大，未自动改图。查看检查记录可了解原因。":c.mechanism==="hole-only"?"只修改原孔与目标孔附近。保留纸面的其他位置。":paper?"保留原图纸张质感，校正四角和孔位。原先被挡住的木纹为局部估计。":"用几何表面修复局部轮廓。是否符合设计仍需看图。";
+ if(c.surface){
+  const s=c.surface;
+  $("note").textContent+="　追加的不透明茶面检查"+({keep:"未发现明显延续。",candidate:"另存了修正候选，可切换「茶面候选」查看。",review:"需复核，原图未变。"}[s.decision]);
+  metric($("reading"),["茶面另测 ↓",pct(s.initial.aligned),pct(s.final.aligned)])
+ }
+ $("method").textContent=c.checks+" 次尝试";
+ $("edits").replaceChildren();
+ metric($("edits"),["改动像素",c.changed.toLocaleString(),"保护区 "+c.outside]);
+ if(c.surface?.decision==="candidate")metric($("edits"),["另存茶面候选",c.surface.changed.toLocaleString(),"保护区 0"]);
+ if(c.flat_mae!=null&&!plain)metric($("edits"),["与平涂平均绝对差",fmt(c.flat_mae),"0–255"]);
+ $("rule").textContent=plain?"模型生成的底图需要单独复核。":paper?"角点 6 px、孔心 4 px、估测半径 2.5 px。正横移表示下端朝右。设计目标 "+fmt(c.first.goal_dx??((c.target.corners[2][0]+c.target.corners[3][0]-c.target.corners[0][0]-c.target.corners[1][0])/2))+" px。":"比较设计轮廓附近的连贯边缘。隐藏线残留越低越好。边缘重合无法证明液体、材质或真实接触。";
+ let actions=[["原图",c.raw],["处理后",c.path+"result.png"],["透明分层 ORA",c.path+"project.ora"],["变更区",c.path+"area.png"]];
+ links("links",actions);
+ let extra=[["实发工作流",c.api],["检查记录",c.path+"check.json"]];
+ if(!plain){extra.push(["平涂",c.guide+"flat.png"],["分区",c.guide+"regions.png"]);if(!paper)extra.push(["深度",c.guide+"depth.png"],["法线",c.guide+"normal.png"])}
+ if(c.mode==="line")extra.push(["实发线稿",c.guide+"line.png"]);
+ if(D.moves?.some(m=>m.key===c.key))extra.push(["局部换位","../"+D.placement+"/"+c.key+"/result.png"]);
+ if(D.route&&["up","down"].includes(c.arm))extra.push(["从这张底稿换位","../"+D.route+"/index.html#"+c.key]);
+ if(c.surface)extra.push(["茶面记录","../"+D.opaque+"/"+c.key+"/check.json"]);
+ if(c.surface?.decision==="candidate")extra.push(["茶面候选 ORA","../"+D.opaque+"/"+c.key+"/project.ora"]);
+ if(study?.pairs[c.key])extra.push(["三图对照","gain.html#"+c.key]);
+ if(D.holes&&["P","M"].includes(c.pose)&&c.arm!=="shared")extra.push(["两种孔位的放大对照","../"+D.holes+"/index.html"]);
+ if(c.other)extra.push(["同图另一目标",c.other+"result.png"]);
+ links("resources",extra);
+ let list=[["compare","滑动对照"],["raw","原图"],["result","处理后"],["diff","差异"],["area","范围"]];
+ if(!plain)list.push(["flat","起稿"],["regions","分区"]);
+ if(study?.pairs[c.key])list.push(["vae","只做编解码"]);
+ if(c.mode==="line")list.push(["line","实发线稿"]);
+ if(!plain&&!paper)list.push(["depth","深度"],["hidden","遮挡"]);
+ if(c.surface?.decision==="candidate")list.push(["opaque","茶面候选"]);
+ if(c.other)list.push(["other","另一目标"]);
+ $("modes").replaceChildren(...list.map(([k,s])=>{let b=button(s,()=>{mode=k;draw()});b.dataset.mode=k;return b}));
+ $("outline").disabled=plain;$("zoom").disabled=plain;draw()
+}
+async function draw(){
+ const token=++generation, c=selected, paper=c.suite==="paper", isComp=mode==="compare";
+ $("busy").textContent="";$("slider").hidden=!isComp;
+ for(let x of $("modes").children)press(x,x.dataset.mode===mode);
+ press($("zoom"),zoom);
+ let crop=zoom?paper?[c.target.side==="left"?0:548,Math.max(0,Math.min(548,c.target.corners.reduce((v,p)=>v+p[1],0)/4-238)),476,476]:[145,62,736,736]:[0,0,1024,1024];
+ const paint=img=>ctx.drawImage(img,...crop,0,0,1024,1024);
+ try{
+  let url={vae:study?.pairs[c.key]?"../"+study.run+"/output/"+study.pairs[c.key].reconstruction:null,opaque:"../"+D.opaque+"/"+c.key+"/result.png",raw:c.raw,result:c.path+"result.png",diff:c.path+"difference.png",area:c.path+"area.png",other:c.other+"result.png"}[mode]||c.guide+mode+".png";
+  const v=await Promise.all(isComp?[imageOf(c.raw),imageOf(c.path+"result.png")]:[imageOf(url)]);
+  if(token!==generation)return;
+  ctx.clearRect(0,0,1024,1024);
+  paint(v[0]);
+  if(isComp){
+   const mid=Number($("ratio").value)*10.24;
+   ctx.save();ctx.beginPath();ctx.rect(mid,0,1024-mid,1024);ctx.clip();paint(v[1]);ctx.restore();
+   ctx.fillStyle="#116655";ctx.fillRect(mid-1,0,2,1024);ctx.fillStyle="#fff";ctx.fillRect(mid+1,0,1,1024);
+  }
+  if($("outline").checked){
+   if(paper){
+    ctx.save();ctx.scale(1024/crop[2],1024/crop[2]);ctx.translate(-crop[0],-crop[1]);
+    for(let q of [c.target.corners,c.target.ring]){
+     ctx.strokeStyle="#04785d";ctx.lineWidth=1.8;ctx.beginPath();q.forEach((p,i)=>ctx[i?"lineTo":"moveTo"](...p));ctx.closePath();ctx.stroke()
+    }ctx.restore();
+   }else{
+    let outline=await imageOf(c.guide+"line.png");if(token!==generation)return;
+    ctx.save();ctx.globalCompositeOperation="multiply";ctx.globalAlpha=.77;paint(outline);ctx.restore()
+   }
+  }
+  $("show").textContent=(isComp?"左边为原图，右边为处理结果。":mode==="vae"?"同一输入稿只经 VAE 编解码，未经采样。":mode==="opaque"?"从原图单独调整茶面，未改变原始评分。":mode==="other"?"同一张原图按反向纸签目标重新校正。":mode==="diff"?"绝对像素差放大六倍，黑色区域未改动。":mode==="area"?"白色允许修改，黑色受保护。":mode==="hidden"?"白色为设计上不可见的勺子片段。":"1024 × 1024　·　"+c.key)+($("outline").checked?" 已叠加原设计。":"");
+  $("picture").dataset.ready=c.key+"-"+mode;
+ }catch(err){$("busy").textContent=err.message}
+}
+$("ratio").oninput=draw;$("outline").onchange=draw;$("zoom").onclick=()=>{zoom=!zoom;draw()};
+function scrub(e){if(mode!=="compare")return;const box=$("picture").getBoundingClientRect(),w=Math.min(box.width,box.height);$("ratio").value=Math.round(100*(e.clientX-box.x-(box.width-w)/2)/w);draw()}
+$("picture").onpointerdown=e=>{$("picture").setPointerCapture(e.pointerId);scrub(e)};
+$("picture").onpointermove=e=>{if($("picture").hasPointerCapture(e.pointerId))scrub(e)};
+function grid(){
+ const f=filters.find(x=>x[0]===filter);
+ $("gridFilters").replaceChildren(...filters.map(([id,title])=>{const b=button(title,()=>{filter=id;grid()});b.dataset.group=id;press(b,id===filter);return b}));
+ let seed=$("seed").value;
+ let cards=D.cards.filter(x=>f[2].includes(x.arm)&&(!seed||x.seed==seed)).sort((x,y)=>x.seed-y.seed||f[2].indexOf(x.arm)-f[2].indexOf(y.arm));
+ const cols=Math.min(6,f[2].filter(k=>D.cards.some(c=>c.arm===k)).length);
+ $("gallery").style.setProperty("--cols",Math.max(2,cols));press($("post"),post);
+ $("gallery").replaceChildren(...cards.map(c=>{
+   let b=button("",()=>{$("group").value="all";$("decision").value="all";selected=c;chooseTab("detail");window.scrollTo(0,0)});
+   const img=pic(post?c.path+"result.png":c.raw,c.key);
+   if(cards.length>18)img.loading="lazy";
+   b.dataset.key=c.key;b.className=c.decision;
+   append(b,img,append(create("div",null,"caption"),create("b",c.title),create("small",c.seed+" · "+earlyStatus(c))));
+   if(c.surface)b.append(create("span",surfaceName[c.surface.decision],"second "+c.surface.decision));
+   return b
+ }));
+ $("gridnotes").textContent=(cards.length?cards.length+" 张"+(post?"处理结果":"模型原图")+"。选择任一张进入逐图对照。":"本组没有此种子的样本。")+"　按种子排列。旧布局来自上一轮。上栏为首轮计数。茶面另测单列，切换处理结果不会覆盖首轮判断。"
+}
+$("post").onclick=()=>{post=!post;grid()};$("seed").onchange=grid;
+function table(head,rows){
+ const h=create("tr");for(let title of head)h.append(create("th",title));
+ let body=create("tbody");for(const row of rows)body.append(append(create("tr"),...row.map(val=>create("td",val??"—"))));
+ return append(create("div",null,"scroll"),append(create("table"),append(create("thead"),h),body))
+}
+function audit(){
+ let p=$("audit");p.replaceChildren();
+ function box(title,detail){let b=create("div",null,"card");append(b,create("h2",title),create("p",detail,"minor"));p.append(b);return b}
+ const x=box("固定文字，移动纸签","横向组同时镜像书与纸签。纵向组固定书，只移动纸签。书中心按两组检测出的边界估计，读不清时留空。");
+ x.append(table(["改动","种子","目标位移 / px","观测位移 / px","书中心位移 (x, y)","判定"],D.shift.map(c=>[c.axis==="x"?"由左到右":"由上到下",c.seed,c.requested,c.observed,c.book_delta?.join(", "),c.passed?"符合":"待查"])));
+ if(D.moves?.length){
+   const m=box("局部移动和整图重画","从校准过的同一张图移动纸签。保护区合并了首次校准与移动两处允许范围。重绘变化率是该区内任一色道相差超过 16 级的像素占比。上下两次移动共用一对首图。");
+   m.append(table(["起始图","框交并比","中心误差 px","局部移动 px","保护区像素","局部修改越界","重绘变化率"],D.moves.map(z=>[z.key,fmt(z.raw.iou,3),fmt(z.raw.offset_px,2),fmt(z.dy,2),z.protected,z.local_outside,pct(z.changed_over16_redraw/z.protected)])));
+   m.append(link("并排看两种移动效果 ↗","../"+D.placement+"/index.html"))
+ }
+ const y=box("原图和修复分别计数","书签检查四角、孔心和孔径。杯勺检查五种轮廓证据与遮挡残留。单项通过不代表整图可采用。");
+ y.append(table(["条件","首图数","首轮检测通过","已修复","待审","平均秒 / 张","保护区变化"],Object.entries(D.groups).filter(([k])=>k!=="plate").map(([k,g])=>[D.labels[k],g.n,g.keep,g.repaired,g.review,g.seconds,g.protected_changes])));
+ if(D.opaque){
+  const checks=D.cards.filter(c=>c.surface);
+  const z=box("追加检查 · 指定不透明茶面","在同一份原图上独立检测，保持前表原分数。单独检查隐藏勺柄在茶面内部的轮廓。反光也能产生匹配，所有调整保留为候选。");
+  z.append(table(["样本","开发时已见","邻近边缘占比","复核占比","处理","更改像素"],checks.map(c=>[c.key,c.surface.development?"是":"否",pct(c.surface.initial.aligned),pct(c.surface.final.aligned),{keep:"保留",review:"待审",candidate:"另存候选"}[c.surface.decision],c.surface.changed])));
+  z.append(link("放大查看局部和修改层 ↗","../"+D.opaque+"/index.html"))
+ }
+ const tests=box("几何与可见性",D.tests.valid+" 个合法三维场景，"+D.tests.invalid+" 个定向故障，"+D.tests.paper+" 个纸签程序案例。"+(D.extra?D.extra.correct+" / "+D.extra.synthetic+" 个杯勺程序案例通过。":""));
+ tests.append(table(["投影交叉核对","全画面一致率","杯体 IoU","银勺 IoU","茶面 IoU"],Object.entries(D.agreement.rows).map(([k,r])=>[({id:"初始场景",reflected:"镜像场景",edited:"编辑后"})[k],pct(r.agreement),fmt(r.iou.cup,4),fmt(r.iou.silver,4),fmt(r.iou.tea,4)])));
+ const l=append(create("div",null,"links"),link("立体场景数据","../"+D.tea+"/tea.json"),link("可编辑 OBJ","../"+D.parity+"/tea.obj"),link("故障与修正建议","../"+D.stress+"/faults.json"));
+ if(D.cup)l.append(link("杯勺故障试验","../"+D.cup+"/injected.json"));tests.append(l);
+ if(D.extra?.hybrid?.length){
+  const h=box("独立分层合成","模型提供空桌与表面细节，几何程序保留投影和遮挡。此组单列，不算作模型首图通过或自动纠错。");
+  let items=create("div",null,"sample");
+  for(let item of D.extra.hybrid){
+   let path="../"+D.cup+"/hybrid"+item.pose+"/";
+   let a=link("",path+"candidate.png");a.append(pic(path+"candidate.png",item.pose));
+   items.append(append(create("div"),a,link("下载分层 ORA",path+"project.ora")))
+  }
+  let c=D.cards.find(z=>z.arm==="plate");let a=link("",c.raw);append(a,pic(c.raw,"空桌"),create("span","模型空桌原图"));items.append(a);h.append(items)
+ }
+ const v=D.stats;
+ let perf=box("资源记录","本轮成功首图 "+v.new_pictures+" 张，条件就绪后单张中位数 "+fmt(v.median_s)+" 秒。编码、采样和中断进程累计 "+fmt(v.wall_seconds/60)+" 分钟。旧图、编程与测评时间未计入。");
+ perf.append(table(["进程","时长 / 分钟","工作集峰值 MiB","私有提交峰值 MiB","整卡估算峰值 MiB","最低提交余量 MiB"],[v.encoder,...v.workers].map((j,i)=>[i?"绘制 "+i:"文字编码",fmt(j.wall_s/60),j.peak_rss,j.peak_private,j.peak_gpu,j.min_commit])));
+ perf.append(create("p","在途停止 "+v.stopped.length+" 次。显存含其他程序占用，采样可能遗漏瞬时峰值。所有图片仍为开发候选。","minor"))
+}
+const hv=location.hash.slice(1);
+if(filters.some(f=>f[0]===hv))filter=hv;
+if(study?.pairs[hv])$("pair").value=hv;
+if(D.cards.some(x=>x.key===hv))selected=D.cards.find(x=>x.key===hv);
+chooseTab(start==="gain"&&!study?"detail":start)
+</script></body></html>

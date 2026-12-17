@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>窗边的书 · 画室起稿台</title>
+<style>
+*{box-sizing:border-box}body{--ink:#252f31;--accent:#22685e;--pale:#e0eee8;--red:#a3432e;--stroke:#dfddd4;--paper:#f9f8f4;margin:0 auto;background:#eeede7;color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif;max-width:1470px;padding:18px 3.2vw 32px}header,section,.row,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.push{margin-left:auto}.muted,small{color:#5e6765;font-size:13px}.brand{font-size:14px;color:#21665e;font-weight:700;letter-spacing:.12em}.brand:before{content:"";display:inline-block;vertical-align:-1px;width:10px;height:13px;border:2px solid;border-radius:2px 0 0 2px;border-right:5px double;margin-right:8px}h1,h2,p{margin:0}h1{font:600 27px/1.35 Georgia,"SimSun",serif}h2{font-size:16px}b{font-weight:600}button,input,select,.btn{font:inherit;color:inherit}button,.btn{font-weight:500;display:inline-flex;align-items:center;justify-content:center;background:var(--paper);border:1px solid #cfcec5;border-radius:7px;cursor:pointer;padding:6px 12px;text-decoration:none;white-space:nowrap}button:hover,.btn:hover{border-color:#53756b}button.selected{background:var(--pale);border-color:#bad6cb;color:#145849}button:disabled{opacity:.45;cursor:default}button.primary{color:#fff;background:var(--accent);border-color:var(--accent)}button:focus-visible,.btn:focus-visible,summary:focus-visible,svg:focus-visible{outline:3px solid #c87a42;outline-offset:2px}main{display:grid;grid-template-columns:minmax(0,1fr) 354px;gap:16px;margin:18px 0}article,aside,details.assets{border:1px solid var(--stroke);border-radius:14px;background:var(--paper);overflow:hidden}nav{padding:12px 17px;border-bottom:1px solid var(--stroke);gap:5px}nav button{padding:5px 11px;border-color:transparent;font-size:14px}a{color:#18665b;text-decoration-thickness:1px;text-underline-offset:4px}.canvas{position:relative;display:grid;place-items:center;min-height:350px;background-color:#e7e5dd;background-image:radial-gradient(#ccc9bf .8px,transparent .8px);background-size:13px 13px;padding:20px}.canvas svg{display:block;outline-offset:3px;max-width:100%;width:100%;height:min(65vh,720px);min-height:470px;filter:drop-shadow(0 6px 12px #514c3820);touch-action:none;user-select:none}.canvas [data-obj]{cursor:grab}.canvas.drag [data-obj]{cursor:grabbing}.canvas svg text{font-family:"Segoe UI","Microsoft YaHei",sans-serif;pointer-events:none}.toolbar{padding:13px 18px}.tabset{display:flex;gap:6px}.tabset button{flex:1}.sw{width:10px;height:10px;border-radius:2px;background:#d08762;margin-right:7px}.sw.blue{background:#68868c}aside{padding:18px 20px}.controls{margin-top:14px}.controls label{display:grid;grid-template-columns:77px minmax(55px,1fr) 68px;align-items:center;min-height:37px;gap:6px;font-size:14px}.controls output{text-align:right;font:13px Consolas,monospace;color:#245e59}input[type=range]{width:100%;margin:0;accent-color:var(--accent)}.rule{height:1px;margin:15px 0;background:var(--stroke)}#verdict{font-size:13px;padding:3px 8px;background:#d7ece1;color:#145749;border-radius:4px}.bad,#verdict.bad{background:#f7e2d9;color:#8e351e}#checks{margin:12px 0 6px;display:grid;grid-template-columns:1fr 1fr;gap:5px;font-size:13px}#checks span{padding:2px 0}#checks .ok:before{content:"✓";color:var(--accent);margin-right:5px}#checks .bad:before{content:"×";margin-right:5px}#notes{font-size:13px;color:#875022;margin-top:9px}#notes:empty{display:none}.metric{font-size:13px;font-variant-numeric:tabular-nums}.metric b{color:#26655b}.row button{font-size:14px}.actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}.actions button{font-size:14px;padding:7px 5px}details.assets{padding:14px 20px;margin-top:12px}summary{cursor:pointer;font-weight:600}pre{background:#eaece6;border-radius:9px;white-space:pre-wrap;word-break:break-word;line-height:1.65;padding:14px;max-height:390px;overflow:auto;font-size:13px}.downloads{margin:12px 0;gap:21px}.upload{position:absolute;width:1px;opacity:0}#notice{min-height:1.4em;overflow-wrap:anywhere;color:var(--accent)}footer{margin-top:20px}.flag{font-size:12px;color:#66726e}input[type=checkbox]{accent-color:var(--accent)}[hidden]{display:none!important}
+@media(max-width:990px){body{padding:14px}main{grid-template-columns:minmax(0,1fr) 316px}.canvas{padding:10px}.canvas svg{min-height:330px;height:auto;aspect-ratio:1}aside{padding:16px}.controls label{min-height:36px}}
+@media(max-width:790px){main{display:flex;flex-direction:column;gap:12px;margin:12px 0}.canvas{min-height:auto;padding:9px}.canvas svg{min-height:0}header{gap:8px}header .push{margin-left:0;width:100%}header button,.btn{font-size:13px;padding:5px 9px}nav{padding:8px}nav button{padding:5px 8px}.toolbar{padding:11px}.controls label{grid-template-columns:87px 1fr 70px;min-height:41px}h1{font-size:24px}body{padding:11px}aside{padding:16px}#checks{font-size:14px}#stageSize{display:none}.downloads{gap:12px}.actions button{min-height:42px}footer{font-size:13px}}
+</style></head>
+<body>
+<header><div><div class="brand">ATELIER · 02B</div><h1>窗边的书</h1></div>
+<div class="row push"><label class="btn" for="openFile" tabindex="0">导入草稿</label><input class="upload" id="openFile" type="file" accept=".json" tabindex="-1"><button id="undo" disabled>撤销</button><button id="reset">复位</button><button id="save" class="primary">保存草稿</button></div></header>
+<main><article>
+<nav id="view"><button data-mode="paper" class="selected">平涂</button><button data-mode="lines">线稿</button><button data-mode="region">分区</button><span class="push"></span><label><input id="grid" type="checkbox"> 透视格</label><label><input id="boxes" type="checkbox" checked> 物件框</label></nav>
+<div class="canvas"><svg id="sheet" viewBox="0 0 1024 1024" tabindex="0" aria-label="桌面结构稿，拖动物件或用方向键移动所选物件" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div class="toolbar"><div class="row"><span class="metric" id="distances"></span><span id="stageSize" class="muted push"></span></div>
+<p class="muted">拖动物件，或聚焦画布后用方向键微调。按住 Shift 每次移动 5 mm。</p></div>
+</article>
+<aside>
+<div class="tabset" id="selection"><button data-sel="book"><i class="sw"></i>摊开的书</button><button class="selected" data-sel="bookmark"><i class="sw blue"></i>纸书签</button></div>
+<div class="controls" id="sliders"></div>
+<div class="rule"></div>
+<div class="row"><h2>相机与构图</h2><button id="flip" class="push">左右互换</button></div>
+<div class="controls" id="camera"></div>
+<div class="rule"></div>
+<div class="row"><h2>起稿检查</h2><span id="verdict" class="push" role="status"></span></div>
+<div id="checks"></div><p id="notes"></p>
+<div id="handoff" role="status" class="muted"></div>
+<div class="row"><button id="repair" hidden>试排到邻近空位</button></div>
+<div class="rule"></div>
+<div class="actions"><button id="downloadLayout">导出版式</button><button id="downloadGraph">导出工作流</button><button class="primary" style="grid-column:1 / -1" id="toWriter">用当前构图写提示词　↗</button></div>
+<p class="muted" style="margin-top:9px">工作流为 ComfyUI API JSON，仅下载。版式引导物件位置，不保留精确的笔画或孔形。</p>
+<div id="notice" role="status" class="muted"></div>
+</aside></main>
+<details class="assets" id="trace"><summary>校对另一份起稿的透视</summary>
+<p>手里有实测角点时，可以和当前投影逐点比对。书和书签均按物件自己的左上、右上、右下、左下排列。画布左上为原点，采用像素横、纵坐标。模型成图没有自动识别的角点。</p>
+<div class="row"><button id="corners">导出当前八个角点</button><button id="loadObserved">导入实测角点</button><input id="obsFile" type="file" class="upload" accept=".json" tabindex="-1"><button id="forget" disabled>清除比对</button></div>
+<p class="muted" id="residual" role="status"></p>
+</details>
+<details class="assets" id="prompt"><summary>当前布局与提示词</summary><p class="muted">两框都标为物件，使用画布中心像素坐标，先纵后横。检查通过后可复制到 MOSS-Image。此时关闭自动扩写。</p><pre id="layoutText"></pre></details>
+<details class="assets" open><summary>打开初始稿和生产文件</summary><div class="row downloads" id="links"><a href="writer.html">在写词台查看初始构图</a><a href="project.ora">分层 ORA</a><a href="flat.png">平涂 PNG</a><a href="contour.png">结构线</a><a href="regions.png">分区</a><a href="corners.json">起稿角点</a><a href="overlay.png">构图网格</a><a href="mask-desk.png">桌面遮罩</a><a href="mask-book.png">书本遮罩</a><a href="mask-bookmark.png">纸片遮罩</a><a href="mask-hole.png">圆孔遮罩</a><a href="audit.json">检查数据</a><a href="checks.json">故障用例</a></div>
+<p class="muted">这里的文件来自初始稿，不会被拖动覆盖。要将当前构图导回 Krita，请先保存草稿，再在画室目录运行以下命令，把文件路径换成保存位置。</p>
+<pre>.\.venv\Scripts\python.exe -B -X utf8 -m atelier desk --scene ".\desk.json" --native</pre></details>
+<footer><span>02B　/　纸面道具 · 单平面透视</span><small class="push">仅检查起稿，生成的画面需要另行核对。</small></footer>
+<script>
+'use strict'
+const data=/*PAYLOAD*/;
+const $=s=>document.getElementById(s),clone=o=>JSON.parse(JSON.stringify(o)),svg=$('sheet')
+const clamp=(n,l,h)=>Math.max(l,Math.min(h,n)),rad=a=>Math.PI*a/180,show=n=>Number(n.toFixed(2))
+let s=clone(data.original),active='bookmark',view='paper',hist=[],drag=null,observed=null
+const W=()=>s.canvas[0],H=()=>s.canvas[1]
+function project(x,y){
+ const c=s.camera,a=rad(c.tilt),dx=x-s.desk.w/2,dy=y-s.desk.h/2,z=c.distance-dy*Math.sin(a)
+ if(z<=0)throw Error('物件位于相机后方')
+ return [W()/2+dx*c.focal_px/z,H()/2+c.shift_y+dy*c.focal_px*Math.cos(a)/z]
+}
+function world(p){
+ const c=s.camera,a=rad(c.tilt),v=p.y-H()/2-c.shift_y
+ const den=c.focal_px*Math.cos(a)+v*Math.sin(a)
+ if(den<1e-7)return [NaN,NaN]
+ const y=v*c.distance/den
+ return [(p.x-W()/2)*(c.distance-y*Math.sin(a))/c.focal_px+s.desk.w/2,y+s.desk.h/2]
+}
+function local(o,u,v){
+ const a=rad(o.angle),x=u-o.w/2,y=v-o.h/2
+ return [o.cx+x*Math.cos(a)-y*Math.sin(a),o.cy+x*Math.sin(a)+y*Math.cos(a)]
+}
+const rect=o=>[[0,0],[o.w,0],[o.w,o.h],[0,o.h]].map(p=>local(o,...p))
+function ring(o){return Array.from({length:96},(_,i)=>local(o,o.hole.x+o.hole.r*Math.cos(i*Math.PI/48),o.hole.y+o.hole.r*Math.sin(i*Math.PI/48)))}
+const screen=poly=>poly.map(p=>project(...p)),points=p=>p.map(([x,y])=>show(x)+','+show(y)).join(' ')
+function bounds(pts){
+ const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1])
+ return [Math.floor(Math.min(...xs)),Math.floor(Math.min(...ys)),Math.ceil(Math.max(...xs)),Math.ceil(Math.max(...ys))]
+}
+function area(p){return Math.abs(p.reduce((a,[x,y],i)=>{const [u,v]=p[(i+1)%p.length];return a+x*v-u*y},0))/2}
+function intersect(p,shape){
+ shape.forEach(([x,y],j)=>{
+  const [u,v]=shape[(j+1)%shape.length],edge=([a,b])=>(u-x)*(b-y)-(v-y)*(a-x),q=[]
+  p.forEach((i,k)=>{const t=p[(k+1)%p.length],a=edge(i),b=edge(t)
+   if(a>=0)q.push(i)
+   if((a<0)!=(b<0))q.push(i.map((n,h)=>n+a/(a-b)*(t[h]-n)))
+  })
+  p=q
+ })
+ return p
+}
+function sep(a,b){
+ let d=Infinity
+ for(const [verts,poly] of [[a,b],[b,a]])for(const [u,v] of verts)poly.forEach(([x,y],i)=>{
+   const [m,n]=poly[(i+1)%poly.length],dx=m-x,dy=n-y,t=clamp(((u-x)*dx+(v-y)*dy)/(dx*dx+dy*dy),0,1)
+   d=Math.min(d,Math.hypot(u-x-t*dx,v-y-t*dy))
+ })
+ return d
+}
+
+function assess(){
+ const b=s.book,m=s.bookmark,p=rect(b),q=rect(m),desk=[[0,0],[s.desk.w,0],[s.desk.w,s.desk.h],[0,s.desk.h]],a=rad(b.angle),h=m.hole,g=data.limits
+ const common=area(intersect(p,q)),gap=common>1e-7?0:sep(p,q)
+ const hold=Math.min(...[p,q].map(v=>Math.min(1,area(intersect(v,desk))/area(v))))
+ const x=q.map(([u,v])=>(u-b.cx)*Math.cos(a)+(v-b.cy)*Math.sin(a)),y=q.map(([u,v])=>(v-b.cy)*Math.cos(a)-(u-b.cx)*Math.sin(a))
+ const mn=Math.min(...y),mx=Math.max(...y),f=Math.max(0,Math.min(mx,b.h/2)-Math.max(mn,-b.h/2))/(mx-mn)
+ const clearance=(s.side==='right'?Math.min(...x):-Math.max(...x))-b.w/2
+ const error=Math.abs(((m.angle-b.angle+540)%360)-180),margin=Math.min(h.x,h.y,m.w-h.x,m.h-h.y)-h.r
+ const pp=screen(p),qq=screen(q),hole=screen(ring(m)),dw=screen(desk)
+ const frame=Math.min(...pp.concat(qq).map(([x,y])=>Math.min(x,y,W()-x,H()-y)))
+ const diameter=Math.min(...[0,1].map(k=>Math.max(...hole.map(p=>p[k]))-Math.min(...hole.map(p=>p[k]))))
+ const between=(v,[lo,hi])=>v>=lo&&v<=hi
+ const tests={
+  support:hold>=1-1e-7,overlap:common<1e-7,gap:gap>=g.gap_mm-1e-7,
+  side:clearance>=-1e-7&&f>=g.adjacency_fraction,
+  scale:between(m.h/b.h,g.length_ratio)&&between(m.h/m.w,g.slenderness)&&between(b.w/b.h,g.book_aspect),
+  axis:Math.abs(b.angle)<=30&&error<=g.axis_tolerance_deg,
+  hole:margin>=g.min_hole_margin_mm&&h.y<=m.h*g.hole_top_fraction&&2*h.r<=m.w*g.max_hole_width_ratio,
+  framing:frame>=g.min_framing_px&&diameter>=g.min_hole_px,
+  perspective:p.concat(q).every(t=>{const [x,y]=project(...t),[u,v]=world({x,y});return Math.hypot(t[0]-u,t[1]-v)<1e-6})
+ }
+ let residual=null
+ if(observed){
+  const error=[['book',pp],['bookmark',qq]].flatMap(([key,pts])=>pts.map(([x,y],i)=>Math.hypot(observed[key][i][0]-x,observed[key][i][1]-y)))
+  residual=Math.max(...error)
+  tests.perspective=tests.perspective&&residual<=g.max_projection_error_px
+ }
+ return {ok:Object.values(tests).every(Boolean),tests,gap,hold,pp,qq,hole,dw,common,diameter,residual}
+}
+function roundEven(t){const f=Math.floor(t);return t-f===.5?f+f%2:Math.round(t)}
+function layout(report){
+ if(!report.ok)throw Error('草稿检查未通过')
+ const graph=clone(data.workflow),inner=graph['10'].inputs,text=clone(data.plan.prompts.E)
+ for(const k of ['4','10','11'])Object.assign(graph[k].inputs,{width:W(),height:H()})
+ ;[report.pp,report.qq].forEach((corners,i)=>{
+  const [x,y,r,b]=bounds(corners)
+  Object.assign(inner.editor_state.__value__[i],{x,y,width:r-x,height:b-y})
+  const X=x/W(),Y=y/H()
+  text.items[i].bbox=[Y,X,Y+(b-y)/H(),X+(r-x)/W()].map((v,j)=>{
+   const n=j%2?W():H()
+   return (j<2?Math.floor:Math.ceil)(roundEven(v*1000)*n/1000)-n/2
+  })
+ })
+ return {graph,text}
+}
+const hints={support:'把物件全部移回桌面。',overlap:'将书签移出书页。',gap:'两件物体至少间隔 8 mm。',side:'书签需放在指定一侧，与书有足够的纵向重叠。',scale:'调整长宽比例，书签长度为书页的 43% 到 92%。',axis:'书脊偏转不超过 30°，与书签夹角不超过 12°。',hole:'圆孔需靠近顶端并保留纸边。',framing:'物件需完整入镜，圆孔最短直径至少 5 px。',perspective:'检查相机、物件位置与导入的实测角点。'}
+const palette={paper:['#e9e9e1','#ebcda6','#b2715a','#fff8e7','#e0ded9','#705e49'],lines:['#fff','#fff','#fff','#fff','#fff','#37474f'],region:['#26344c','#f0ae61','#007b74','#007b74','#c34070','none']}
+function draw(r){
+ const [bg,wood,cover,leaf,paper,ink]=palette[view],region=view==='region',lines=view==='lines'
+ const b=s.book,w=W(),h=H(),top=r.dw[0][1],desk=s.desk
+ const polygon=(ps,col,stroke=ink,size=2)=>'<polygon fill="'+col+'" stroke="'+stroke+'" stroke-width="'+size+'" points="'+points(ps)+'"/>'
+ const line=(ps,color=ink,width=1.5)=>'<polyline fill="none" stroke="'+color+'" stroke-width="'+width+'" points="'+points(ps)+'"/>'
+ const uv=(x,y)=>project(desk.w*x,desk.h*y),bv=(x,y)=>project(...local(b,b.w*x,b.h*y))
+ let body='<rect width="'+w+'" height="'+h+'" fill="'+bg+'"/>'
+ if(!region){
+  body+='<rect width="'+w+'" height="'+Math.max(0,top)+'" fill="'+(lines?'#fff':'#dce8e8')+'"/>'
+  for(const f of [.06,.61,.91])body+='<rect x="'+w*f+'" width="18" height="'+Math.max(0,top)+'" fill="'+(lines?'white':'#fff9e9')+'" stroke="'+(lines?ink:'#a1b7b9')+'"/>'
+  body+='<rect y="'+(top-22)+'" width="'+w+'" height="22" fill="'+(lines?'white':'#fbf5e7')+'" stroke="'+(lines?ink:'#bcc8c4')+'"/>'
+ }
+ body+=polygon(r.dw,wood)
+ if(view==='paper'){
+  for(let i=1;i<8;i++)body+=line([uv(0,i/8),uv(1,i/8)],'#d9b38d',1)
+  for(const f of [.05,.65])body+=polygon([uv(f,0),uv(f+.19,0),uv(f+.08,.46),uv(Math.max(0,f-.07),.46)],'#f4dcba','none')
+ }
+ body+='<g data-obj="book">'+polygon(r.pp,cover)
+ if(!region){
+  const us=Array.from({length:33},(_,i)=>i/32)
+  for(const x of [.016,.5]){
+   const p=us.map(t=>bv(x+t*.484,.036-.021*Math.sin(t*Math.PI))).concat([...us].reverse().map(t=>bv(x+t*.484,.964-.024*Math.sin(t*Math.PI))))
+   body+=polygon(p,x===.5&&!lines?'#fffdf3':leaf,ink,1.4)
+  }
+  body+=line([bv(.5,.02),bv(.5,.97)],ink,2)
+ }
+ body+='</g><path data-obj="bookmark" fill-rule="evenodd" fill="'+paper+'" stroke="'+ink+'" stroke-width="2" d="M'+points(r.qq)+'Z M'+points(r.hole)+'Z"/>'
+ body+='<g pointer-events="none">'
+ if($('grid').checked){
+  for(let i=1;i<12;i++)body+=line([uv(i/12,0),uv(i/12,1)],'#518884',1.1)
+  for(let i=1;i<10;i++)body+=line([uv(0,i/10),uv(1,i/10)],'#518884',1.1)
+ }
+ if($('boxes').checked){
+  for(const [key,verts,title] of [['book',r.pp,'01 · 书'],['bookmark',r.qq,'02 · 书签']]){
+   const [x,y,u,v]=bounds(verts),select=active===key
+   const color=key==='book'?'#135f59':'#a6452d',ty=clamp(y-41,2,h-40),tx=clamp(x,2,w-136)
+   body+='<rect x="'+x+'" y="'+y+'" width="'+(u-x)+'" height="'+(v-y)+'" fill="none" stroke="'+color+'" stroke-dasharray="9 6" stroke-width="'+(select?3:2)+'"/>'
+   body+='<rect x="'+tx+'" y="'+ty+'" width="134" height="36" rx="5" fill="'+color+'"/><text x="'+(tx+10)+'" y="'+(ty+26)+'" font-size="23" fill="#fff">'+title+'</text>'
+   if(select)for(const [a,b] of verts)body+='<circle cx="'+a+'" cy="'+b+'" r="5.5" stroke="white" stroke-width="2" fill="'+color+'"/>'
+  }
+ }
+ if(!r.tests.overlap)body+=polygon(intersect(r.pp,r.qq),'#d0493e88','#9c3927')
+ if(observed){
+  body+='<g pointer-events="none" data-layer="observed">'
+  for(const [name,pts] of [['book',r.pp],['bookmark',r.qq]]){
+   body+=polygon(observed[name],'none','#7e4286',2)
+   observed[name].forEach(([x,y],i)=>{
+    body+=line([[x,y],pts[i]],'#992c1d',3)
+    body+='<circle cx="'+x+'" cy="'+y+'" r="6" fill="#7e4286" stroke="white" stroke-width="2"/>'
+   })
+  }
+  body+='</g>'
+ }
+ svg.setAttribute('viewBox','0 0 '+w+' '+h)
+ svg.innerHTML=body+'</g>'
+}
+function explainInput(r){
+ const banner=$('handoff')
+ banner.textContent=''
+ banner.style.cssText=''
+ if(!r.ok)return
+ const ref=hist.length?hist[hist.length-1]:data.original
+ if(JSON.stringify(ref)===JSON.stringify(s))return
+ const now=layout(r),current=s
+ let before=null
+ try{
+   s=ref
+   const other=assess()
+   if(other.ok)before=layout(other)
+ }finally{s=current}
+ if(!before)return
+ const equalBounds=JSON.stringify(before.text)===JSON.stringify(now.text)
+ const sameCanvas=current.canvas.every((v,i)=>v===ref.canvas[i])
+ if(equalBounds&&sameCanvas){
+   const sameApi=JSON.stringify(now.graph)===JSON.stringify(before.graph)
+   banner.dataset.equal='yes'
+   banner.style.cssText='background:#f8ead4;color:#784223;padding:8px 10px;border-radius:6px;margin:9px 0;'
+   banner.textContent=(sameApi?'这次修改没有改变布局框和文字。':'网格取整后，这次修改没有改变布局输入。')+'同一种子再画一次不能传达这个变化。请保存结构稿，改写对应描述或后续使用轮廓与遮罩。'
+ }else{
+   banner.dataset.equal='no'
+   banner.textContent='布局或画布尺寸已改变。孔位、转角等细节仍需按结构稿核对。'
+ }
+}
+function update(){
+ const r=assess()
+ delete $('handoff').dataset.equal
+ explainInput(r)
+ draw(r)
+ for(const input of document.querySelectorAll('input[data-path]')){
+  const v=value(input.dataset.path)
+  if(input.dataset.path==='bookmark.hole.x')input.max=String(s.bookmark.w+10)
+  if(document.activeElement!==input||input.type==='range')input.value=v
+  input.nextElementSibling.textContent=show(v)+input.dataset.unit
+ }
+ $('checks').replaceChildren(...Object.entries(r.tests).map(([k,ok])=>{let el=document.createElement('span');el.className=ok?'ok':'bad';el.textContent=data.labels[k];el.title=hints[k];return el}))
+ const bad=Object.keys(r.tests).filter(k=>!r.tests[k])
+ $('notes').textContent=bad.map(k=>hints[k]).join(' ')
+ $('verdict').textContent=r.ok?'9 项通过':bad.length+' 项待修改'
+ $('verdict').className=r.ok?'push':'push bad'
+ $('repair').hidden=r.ok||!r.tests.axis||!r.tests.hole||!r.tests.scale||!!observed
+ $('residual').textContent=observed?'紫色为导入的实测点，最大偏差 '+r.residual.toFixed(3)+' px。允许 '+data.limits.max_projection_error_px+' px。实测角点会保留到清除为止。':'未导入实测点。当前只校对投影与反投影。'
+ $('forget').disabled=!observed
+ $('distances').innerHTML='净距 <b>'+show(r.gap)+' mm</b>　支撑 <b>'+show(r.hold*100)+'%</b>　目标 <b>'+(s.side==='right'?'书右':'书左')+'</b>'
+ $('stageSize').textContent=W()+' × '+H()+' px'
+ $('layoutText').textContent=r.ok?JSON.stringify(layout(r).text,null,2):'请先解决起稿检查中的问题。'
+ $('toWriter').disabled=$('downloadGraph').disabled=$('downloadLayout').disabled=!r.ok
+ $('undo').disabled=!hist.length
+}
+const value=path=>path.split('.').reduce((o,k)=>o[k],s)
+function setValue(path,v){
+ const keys=path.split('.'),last=keys.pop(),owner=keys.reduce((o,k)=>o[k],s)
+ owner[last]=v
+}
+function remember(){
+ if(!hist.length||JSON.stringify(hist.at(-1))!==JSON.stringify(s))hist.push(clone(s))
+ if(hist.length>80)hist.shift()
+ $('notice').textContent=''
+}
+
+function applyEdit(previous){
+ try{assess()}catch{
+  s=previous
+  $('notice').textContent='该位置会越过相机平面，已保留上一构图。'
+ }
+ update()
+}
+function controls(){
+ function group(id,fields){
+  $(id).replaceChildren()
+  for(const [path,name,min,max,step,unit] of fields){
+   const label=document.createElement('label'),field=document.createElement('input'),output=document.createElement('output')
+   field.type='range'
+   Object.assign(field,{min,max,step,value:value(path)})
+   Object.assign(field.dataset,{path,unit})
+   field.setAttribute('aria-label',name)
+   const begin=()=>{if(!field.dataset.last){remember();field.dataset.last='yes'}}
+   field.addEventListener('input',()=>{begin();const previous=clone(s);setValue(path,Number(field.value));applyEdit(previous)})
+   field.addEventListener('change',()=>{delete field.dataset.last})
+   label.append(document.createTextNode(name),field,output)
+   $(id).appendChild(label)
+  }
+ }
+ const o=s[active],small=active==='bookmark'
+ const f=(key,title,min,max,step=1,unit=' mm')=>[active+'.'+key,title,min,max,step,unit]
+ let fields=[f('cx','中心 X',-10,s.desk.w+10,.5),f('cy','中心 Y',-10,s.desk.h+10,.5),f('angle','平面旋转',-45,45,1,'°'),
+ f('w','宽度',small?22:160,small?90:380),f('h','长度',small?90:140,small?250:310)]
+ if(small)fields=fields.concat([f('hole.r','圆孔半径',1,14,.5),f('hole.x','孔心距左',0,o.w+10,.5),f('hole.y','孔心距顶',0,60,.5)])
+ group('sliders',fields)
+ group('camera',[['camera.tilt','偏离俯视',0,58,1,'°'],['camera.distance','相机距离',520,3000,5,' mm'],['camera.focal_px','焦距',1050,2510,10,' px'],['camera.shift_y','画幅偏移',-180,180,1,' px']])
+}
+function select(k){
+ active=k
+ document.querySelectorAll('[data-sel]').forEach(b=>b.classList.toggle('selected',b.dataset.sel===k))
+ controls();update()
+}
+$('selection').onclick=e=>{const b=e.target.closest('button');if(b)select(b.dataset.sel)}
+$('view').onclick=e=>{if(e.target.dataset.mode){
+ view=e.target.dataset.mode
+ document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.mode===view))
+ update()
+}}
+$('grid').onchange=$('boxes').onchange=update
+function cursor(e){return world(new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse()))}
+svg.addEventListener('pointerdown',e=>{
+ const o=e.target.closest('[data-obj]')
+ if(!o||drag||e.button!==0)return
+ const obj=o.dataset.obj,[x,y]=cursor(e)
+ if(!Number.isFinite(x)||!Number.isFinite(y))return
+ svg.setPointerCapture(e.pointerId);svg.focus({preventScroll:true})
+ drag={id:e.pointerId,x:s[obj].cx-x,y:s[obj].cy-y,changed:false}
+ svg.parentElement.classList.add('drag');select(obj)
+})
+svg.onpointermove=e=>{
+ if(!drag||drag.id!==e.pointerId)return
+ if(!drag.changed){remember();drag.changed=true}
+ const [x,y]=cursor(e)
+ if(!Number.isFinite(x)||!Number.isFinite(y))return
+ const previous=clone(s)
+ s[active].cx=clamp(Math.round((x+drag.x)*2)/2,-10,s.desk.w+10)
+ s[active].cy=clamp(Math.round((y+drag.y)*2)/2,-10,s.desk.h+10)
+ applyEdit(previous)
+}
+svg.onlostpointercapture=svg.onpointercancel=svg.onpointerup=()=>{drag=null;svg.parentElement.classList.remove('drag')}
+svg.onkeydown=e=>{
+ const motion={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key]
+ if(!motion)return
+ e.preventDefault();remember()
+ const f=e.shiftKey?5:1,previous=clone(s)
+ s[active].cx=clamp(s[active].cx+motion[0]*f,-10,s.desk.w+10)
+ s[active].cy=clamp(s[active].cy+motion[1]*f,-10,s.desk.h+10)
+ applyEdit(previous)
+}
+$('flip').onclick=()=>{
+ remember()
+ for(const k of ['book','bookmark']){s[k].cx=s.desk.w-s[k].cx;s[k].angle*=-1}
+ s.bookmark.hole.x=s.bookmark.w-s.bookmark.hole.x
+ s.side=s.side==='right'?'left':'right'
+ update()
+}
+$('undo').onclick=()=>{if(hist.length)s=hist.pop();$('notice').textContent='';select(active)}
+$('reset').onclick=()=>{remember();s=clone(data.original);select('bookmark')}
+$('repair').onclick=()=>{
+ const before=clone(s),m=s.bookmark,proposals=[]
+ for(let x=0;x<=s.desk.w;x+=5)for(let y=0;y<=s.desk.h;y+=5)proposals.push([x,y,Math.hypot(m.cx-x,m.cy-y)])
+ proposals.sort((a,b)=>a[2]-b[2])
+ const side=s.side==='right'?1:-1,a=rad(s.book.angle)
+ let win=null
+ for(const [x,y] of proposals){
+  const dx=(x-s.book.cx)*Math.cos(a)+(y-s.book.cy)*Math.sin(a)
+  if(dx*side<s.book.w/2+.45*m.w||x<m.w*.45||y<m.h*.30)continue
+  m.cx=x;m.cy=y
+  try{if(assess().ok){win=clone(s);break}}catch{continue}
+ }
+ s=before
+ if(!win){$('notice').textContent='只移动书签无法解决，请调整书或相机。';return}
+ remember();s=win;select('bookmark')
+ $('notice').textContent='只调整了书签中心，可撤销。'
+}
+function download(name,obj){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)+'\n'],{type:'application/json'}))
+ const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
+ $('notice').textContent='已请求下载 '+name
+}
+$('save').onclick=()=>download('desk.json',s)
+$('corners').onclick=()=>{const a=assess();download('corners.json',{book:a.pp,bookmark:a.qq})}
+$('loadObserved').onclick=()=>$('obsFile').click()
+$('forget').onclick=()=>{observed=null;update();$('notice').textContent='已清除实测角点。'}
+function verifyCorners(value){
+ if(!value||typeof value!=='object'||Object.keys(value).sort().join()!=='book,bookmark')throw Error()
+ for(const k of ['book','bookmark']){
+  if(!Array.isArray(value[k])||value[k].length!==4||value[k].some(p=>!Array.isArray(p)||p.length!==2||p.some(n=>!Number.isFinite(n)||Math.abs(n)>100000)))throw Error()
+ }
+ return value
+}
+$('obsFile').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ try{
+  if(f.size>32768)throw Error()
+  observed=verifyCorners(JSON.parse(await f.text()))
+  update()
+  $('notice').textContent='已比对实测角点。清除比对可恢复独立起稿。'
+ }catch{$('residual').textContent='角点文件无效，原比对仍保留。'}
+ e.target.value=''
+}
+$('downloadLayout').onclick=()=>download('layout.json',layout(assess()).text)
+$('downloadGraph').onclick=()=>download('workflow.api.json',layout(assess()).graph)
+$('toWriter').onclick=()=>{
+ const r=assess()
+ if(!r.ok)return
+ const geometry={side:s.side,canvas:s.canvas,boxes:[bounds(r.pp),bounds(r.qq)],native:layout(r).text.items.map(t=>t.bbox)}
+ window.open('writer.html#'+encodeURIComponent(JSON.stringify(geometry)),'_blank','noopener,noreferrer')
+}
+function validate(scene,template=data.original){
+ function shape(a,b){
+  if(b!==null&&typeof b==='object'){
+   if(a===null||typeof a!=='object'||Array.isArray(a)!==Array.isArray(b)||Object.keys(a).sort().join('|')!==Object.keys(b).sort().join('|'))throw Error('字段不符合桌面草稿格式')
+   Object.keys(b).forEach(k=>shape(a[k],b[k]))
+  }else if(typeof a!==typeof b||typeof b==='number'&&(!Number.isFinite(a)||Math.abs(a)>10000))throw Error('参数无效')
+ }
+ shape(scene,template)
+ const c=scene.camera,m=scene.bookmark
+ if(scene.schema!==template.schema||!['left','right'].includes(scene.side)||scene.canvas.some(n=>n<512||n>1536||n%16)||
+  ['desk','book','bookmark'].some(k=>[scene[k].w,scene[k].h].some(n=>n<1||n>1000))||
+  ['book','bookmark'].some(k=>Math.abs(scene[k].angle)>180||Math.abs(scene[k].cx)>1200||Math.abs(scene[k].cy)>1200)||
+  c.tilt<0||c.tilt>65||c.distance<520||c.distance>3000||c.focal_px<200||c.focal_px>4000||Math.abs(c.shift_y)>500||
+  m.hole.r<=0||m.hole.r>100)throw Error('参数超出允许范围')
+}
+document.querySelector('label[for=openFile]').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('openFile').click()}}
+$('openFile').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ const old=clone(s)
+ try{
+  if(f.size>32768)throw Error('草稿文件过大')
+  const obj=JSON.parse(await f.text());validate(obj)
+  s=obj;assess();s=old;remember();s=obj;select('bookmark')
+  $('notice').textContent='已导入 '+f.name
+ }catch(err){s=old;select(active);$('notice').textContent='导入失败，请检查草稿格式。'}
+ e.target.value=''
+}
+if(data.native){
+ const a=document.createElement('a');a.href='desk.kra';a.textContent='Krita 工程';$('links').prepend(a)
+}
+select(active)
+</script></body></html>

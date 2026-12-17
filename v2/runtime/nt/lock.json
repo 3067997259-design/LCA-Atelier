@@ -1,0 +1,91 @@
+{
+  "layout": 1,
+  "node": {
+    "version": "24.14.0",
+    "platform": "win-x64",
+    "source": "https://nodejs.org/dist/v24.14.0/win-x64/node.exe",
+    "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "bytes": 91380224,
+    "license_source": "https://raw.githubusercontent.com/nodejs/node/v24.14.0/LICENSE",
+    "license_sha256": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "packages": [
+    {
+      "name": "@nodetool-ai/config",
+      "version": "0.8.21",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/@nodetool-ai/config/-/config-0.8.21.tgz",
+      "integrity": "sha512-I446e8KtZ5unfVwlxryznPz4bE9gz6Q7SsjEYEKkZIDtO/JY7U5SMSn1vOj+DTldqZ3NtOz0F4gGbb5BgbfQRA==",
+      "tgz": 132501,
+      "files": 44,
+      "tree_sha256": "3d6dbd25d8f94e9576f2f3fa344d977c2a43829a8dcfb1758a0409a0253021e6"
+    },
+    {
+      "name": "@nodetool-ai/execution-core",
+      "version": "0.8.21",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/@nodetool-ai/execution-core/-/execution-core-0.8.21.tgz",
+      "integrity": "sha512-Fl9tCZSAvtqSo2Ky74UVdzQmnBfEJuHOuC032NW/dSUhtcKlGgPf5ASeG49u9xv9fUaLOXZgK95CxJmyl/4ZnQ==",
+      "tgz": 193266,
+      "files": 27,
+      "tree_sha256": "0cd346d90d3308d45b665ce81ce6cbb637aeb63f77e84c07487f491d138a67c3"
+    },
+    {
+      "name": "@nodetool-ai/protocol",
+      "version": "0.8.21",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/@nodetool-ai/protocol/-/protocol-0.8.21.tgz",
+      "integrity": "sha512-vFwxL8obnMcHvMXq2I9oydn5naD2PlU/UW6uL9iuAz+c3ZX93bNg0fp8idCaxskUFyU7TPtg7SdhhtzVuktS6A==",
+      "tgz": 1835716,
+      "files": 247,
+      "tree_sha256": "05df70ff3444e4b188a67e5a9531f28c9beef9aefcb85a4f19cc2839bead03a1"
+    },
+    {
+      "name": "@opentelemetry/api",
+      "version": "1.9.1",
+      "license": "Apache-2.0",
+      "source": "https://registry.npmjs.org/@opentelemetry/api/-/api-1.9.1.tgz",
+      "integrity": "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==",
+      "tgz": 116186,
+      "files": 198,
+      "tree_sha256": "8b9449ebd19c1badd7a0220a8d3578a7b338ef531f65b4a4cfc86a850899c798"
+    },
+    {
+      "name": "argparse",
+      "version": "2.0.1",
+      "license": "Python-2.0",
+      "source": "https://registry.npmjs.org/argparse/-/argparse-2.0.1.tgz",
+      "integrity": "sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==",
+      "tgz": 39740,
+      "files": 6,
+      "tree_sha256": "015e46b2cb7cdcd6a5d1cfe91fe1644dbb553d36302f7402303cb3028704a995"
+    },
+    {
+      "name": "js-yaml",
+      "version": "4.3.3",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/js-yaml/-/js-yaml-4.3.3.tgz",
+      "integrity": "sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==",
+      "tgz": 229948,
+      "files": 33,
+      "tree_sha256": "faa6f6ddb12a23e71ca282c91898fa68148b407fdfb11f40d05f4177d2347978"
+    },
+    {
+      "name": "zod",
+      "version": "4.6.7",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
+      "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==",
+      "tgz": 1141941,
+      "files": 260,
+      "tree_sha256": "5293d94ac81f1c61fa4131849ab6a93a20dbaf87f7c595ec14ba543e3862d62c"
+    }
+  ],
+  "files": 817,
+  "size_bytes": 99837970,
+  "tree_sha256": "ca7be1f3c3d48c66105fc83678c48b343f3388d695022ac61b99ae77566d0b95",
+  "adapter": {
+    "dispatch.mjs": "7cc1be91e988221cce92c1592840a60df5c55252dc1482776bedb35c74a74b9a",
+    "offline.cjs": "b0b2bc4caabc0273007c4c27a84865c5e2ecc37aa63f0c8587a569ee1387e559"
+  }
+}

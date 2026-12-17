@@ -1,0 +1,7 @@
+{
+  "archive": "349c27dda5bf9eeeffe54099c19475062cf0c5d85f45e81974aef35aaf1f5dd1",
+  "taesd_encoder.pth": "15bc6128f0ac51c673d3427216082ebfa62402ffc89763af74edfe259b32d49d",
+  "taesd_decoder.pth": "02873377c3f4659cd9f9adb2f718dcb434ba4c7bba3af3ee7bb95cbdabe2d3cf",
+  "taesdxl_encoder.pth": "a5648de089aba6b641e505c0f132b2dc7ff70ab6070c31be5e624e807e711c5e",
+  "taesdxl_decoder.pth": "a3956b8a7a763f251c7357aad6375dacdb6d971121c73e97a3069fc33a94fe1e"
+}

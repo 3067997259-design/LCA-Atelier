@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="color-scheme" content="light">
+<title>从一层墨线看起 · 画室分层检视</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <p class="kicker">LCA ATELIER &nbsp; / &nbsp; 01 &nbsp; · &nbsp; OPENRASTER</p>
+    <h1>从一层墨线看起</h1>
+    <p>先选一份底稿，再切换状态。可以临时藏起图层，也可以把某一层单独拿出来看。</p>
+  </div>
+  <div class="drop">
+    <button id="pick" type="button">打开本轮 ORA</button>
+    <input type="file" accept=".ora" id="file" hidden>
+    <small id="count"></small>
+  </div>
+</header>
+<nav aria-label="内置工程" id="examples"></nav>
+<div id="warning" role="alert" hidden></div>
+<noscript>请在允许本地脚本的浏览器中打开。页面使用离线脚本读取图层，不修改原文件。</noscript>
+<div class="desk">
+  <div class="art">
+    <div class="actions">
+      <h2 id="title">准备中</h2>
+      <div>
+        <button id="crop" aria-pressed="false">局部</button>
+        <button id="zoom" aria-pressed="false">原尺寸</button>
+        <button id="reset">复原</button>
+      </div>
+    </div>
+    <div class="frame" id="frame" aria-busy="true">
+      <canvas id="drawing" height="765" width="649" aria-label="可切换各层的画面"></canvas>
+    </div>
+    <div id="foot"><span id="info" aria-live="polite">正在从文件内读取各层…</span><span id="delta"></span></div>
+    <p id="caption"></p>
+  </div>
+  <aside>
+    <div class="subhead"><h3>已存状态</h3><span id="record"></span></div>
+    <div id="states" aria-label="工程的预设状态"></div>
+    <div class="subhead"><h3>图层</h3><button id="unsolo" type="button" hidden>退出单看</button><span id="number"></span></div>
+    <p class="note" id="note">上层排在前面。取消勾选可暂时隐藏，灰框表示该状态下未启用的层。单看时点击同一按钮可返回。</p>
+    <div class="stack" id="stack" aria-describedby="note" tabindex="0"></div>
+    <p id="filename" class="filename"></p>
+  </aside>
+</div>
+<details>
+ <summary>怎样打开其他分层文件，怎样确认看到的是原稿</summary>
+ <p>上方内置八份工作稿，均从原始 ORA 文件直接读取。还可以把本轮“全部图稿”里的 ORA 拖进此页，或点右上方按钮选择。其余存档可以从默认状态隐藏图层、单独看某一层或复原。所有操作都在浏览器内完成，离开页面会放弃临时开关，不会写回文件。</p>
+ <p>页面只认与本次存档逐字节相同的文件。它读取栈顺序、坐标和每一层的 PNG，先核对单层像素，再从底往上重新合成。校验通过指重新合成所得的完整 RGBA 像素与保存的参考相同。缩放显示会受屏幕与浏览器影响。</p>
+ <p>这是一份针对本轮工程的只读检视工具。预设切换不会把互斥的眼睑或几副手叠在一起。单看某层时，其余区域的棋盘纹代表透明。文件校验和美术判断分开记录，能复原的草稿也可能画错。</p>
+ <p>适应窗口时，可用键盘左右切换已存状态。按 Esc 退出单看。请使用支持本地 SHA-256 与 DecompressionStream 的桌面浏览器。无需联网、模型或绘画软件。</p>
+</details>
+</main>
+<script type="application/json" id="library">__INDEX__</script>
+__FILES__
+<script>
+__READER__
+__VIEW__
+</script>
+</body>
+</html>

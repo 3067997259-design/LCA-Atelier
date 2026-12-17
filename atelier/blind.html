@@ -1,0 +1,156 @@
+<!doctype html><html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>独立看图 · 书签</title>
+<style>
+*{box-sizing:border-box}body{max-width:1420px;margin:auto;padding:22px 3vw 50px;background:#eeede8;color:#283432;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;--g:#23675a;--stroke:#d6d8cb}h1{font-size:26px;margin:0}h2{font-size:16px;margin:12px 0 6px}small,.dim{font-size:13px;color:#54655f}button,textarea,input{font:inherit;color:inherit}button,.btn{border:1px solid #cbcec3;background:#faf9f4;padding:6px 11px;border-radius:7px;cursor:pointer}button:disabled{opacity:.38;cursor:default}button.active,button:hover,.btn:hover{color:#15594d;border-color:#85ab9d;background:#e2eee4}.confirm{color:#fff;background:var(--g)}.row,header,nav,.field{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.push{margin-left:auto}nav{margin:14px 0 8px}nav button{padding:5px 10px;font:14px/1.6 Consolas,monospace}nav .marked{border-bottom:3px solid var(--g)}main{display:grid;grid-template-columns:minmax(0,1fr) 392px;gap:16px;margin-top:15px}aside,article{background:#fcfbf6;border:1px solid var(--stroke);border-radius:13px;padding:16px}aside{font-size:14px}.field{justify-content:space-between;border-top:1px solid #e3e4da;padding:3px 0;gap:0}.field button{width:34px;border-radius:5px;padding:4px;margin-left:4px}.field .red{background:#f3dfd8;color:#923721;border-color:#d4a595}.field .q{background:#f2ead1;color:#755725;border-color:#cfb777}#mask{display:block;width:100%;max-width:min(100%,76vh);margin:14px auto;aspect-ratio:1;position:relative;background:#ebeadf}#mask img,#mask svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none}svg{touch-action:none;cursor:crosshair}textarea{border:1px solid var(--stroke);width:100%;padding:6px 8px;resize:vertical;border-radius:6px}#codes{font-size:13px}.warn{color:#90432f}#notice{min-height:1.5em}a{color:#1c665d}
+@media(max-width:900px){main{display:flex;flex-direction:column}body{padding:14px}.push{margin-left:0}article,aside{padding:12px}#mask{max-width:100%}.field button{width:30px}button{font-size:13px}nav button{padding:3px 6px}}
+</style></head><body>
+<header><div><small>ATELIER · 图像复核</small><h1>独立看图</h1></div><div class="row push"><span id="progress"></span><button id="load">载入评分</button><input id="input" hidden type="file" accept=".json"><button id="export">保存进度</button></div></header>
+<p>窗边木桌上有一本打开的书。书旁单放一张浅灰色长方形纸书签，靠近一端只有一个圆孔，无人物或可辨文字。先按画面所见记分。</p>
+<nav id="tabs"></nav>
+<main>
+<article>
+<div class="row"><b id="code"></b><a id="raw" target="_blank" rel="noopener">查看原尺寸</a><div class="row push"><button id="prev">上张</button><button id="next">下张</button></div></div>
+<div id="mask"><img id="image" alt="待审原图" draggable="false"><svg id="svg" viewBox="0 0 1024 1024" aria-label="拖动标注可见物件边界"></svg></div>
+<div class="row"><button data-kind="0">标记书</button><button data-kind="1">标记书签</button><button id="clear">清除此框</button><label><input type="checkbox" id="hide">隐藏框</label></div>
+<p id="codes"></p><p class="dim">在图上拖动，框住可见部分。多张书签或无法识别时不要选最像的一张，留空并记录原因。只测可见外接框，不推断画外尺寸。</p>
+</article>
+<aside>
+<div class="row"><b>逐项记录</b><small class="push">✓ 符合　× 偏离　? 不确定</small></div>
+<div id="fields"></div>
+<h2>书签相对位置</h2><div class="row" id="side"></div>
+<h2>观察备注</h2><textarea rows="3" maxlength="700" id="note"></textarea>
+<div id="notice" class="warn"></div>
+<div class="row"><button id="commit" class="confirm">记录并继续</button><button id="finish" disabled>导出完整评分</button></div>
+</aside></main>
+<p class="dim">顺序已固定，页面不展示条件与种子。前六项为基本要求。其余项目分别统计。关闭前请保存进度，评分只在当前页内存中保留。导出只含选择、坐标、备注和文件哈希。</p>
+<script>
+'use strict'
+const d=/*PAYLOAD*/;
+const $=id=>document.getElementById(id),keys=Object.keys(d.fields),sides={left:'左',right:'右',other:'其他或书上',unknown:'难判断'}
+let entries=Object.create(null),index=0,kind=0,start=null,hover=null
+const blank=item=>({sha256:item.sha256,codes:'-'.repeat(keys.length),boxes:[null,null],side:'',note:''})
+const current=()=>entries[d.items[index].code]
+function issue(r){
+ if(!r||r.codes.includes('-')||!r.side)return '请完成各项判断及相对位置。'
+ if((['left','right'].includes(r.side)||r.codes[4]==='Y')&&r.boxes.includes(null))return '请标注书和书签的可见范围。'
+ if(['left','right'].includes(r.side)){
+  const [b,m]=r.boxes,dx=m[0]+m[2]-b[0]-b[2]
+  if(r.side==='left'?dx>=0:dx<=0)return '书签框的位置与左右判断不相符。'
+ }
+ return ''
+}
+function button(name,action,flag=''){
+ const b=document.createElement('button');b.textContent=name;b.onclick=action;b.className=flag;return b
+}
+function refresh(){
+ $('notice').textContent=''
+ const item=d.items[index]
+ if(!entries[item.code])entries[item.code]=blank(item)
+ const r=current()
+ $('code').textContent=item.code
+ $('prev').disabled=index===0;$('next').disabled=index===d.items.length-1
+ $('tabs').replaceChildren(...d.items.map((v,i)=>button(v.code,()=>openItem(i),(i===index?'active ':'')+(!issue(entries[v.code])?'marked':''))))
+ $('side').replaceChildren(...Object.entries(sides).map(([k,label])=>button(label,()=>{r.side=k;refresh()},k===r.side?'active':'')))
+ $('fields').replaceChildren(...keys.map((field,i)=>{
+  const row=document.createElement('div'),group=document.createElement('div')
+  row.className='field';row.textContent=d.fields[field]
+  for(const [k,label] of [['Y','✓'],['N','×'],['?','?']]){
+   const b=button(label,()=>{r.codes=r.codes.slice(0,i)+k+r.codes.slice(i+1);refresh()},r.codes[i]===k?(k==='N'?'red':k==='Y'?'active':'q'):'')
+   b.setAttribute('aria-label',d.fields[field]+' '+label);group.appendChild(b)
+  }
+  row.appendChild(group);return row
+ }))
+ const count=d.items.filter(v=>!issue(entries[v.code])).length
+ $('progress').textContent=count+' / '+d.items.length+' 张已填完'
+ $('finish').disabled=count!==d.items.length
+ $('note').value=r.note
+ paint()
+}
+function openItem(i){
+ index=i;kind=0;start=hover=null
+ const src='cards/'+d.items[i].code+'.png'
+ $('image').src=src;$('raw').href=src;refresh()
+}
+function paint(){
+ const boxes=current().boxes.slice()
+ if(hover)boxes[kind]=hover
+ const svg=$('svg');svg.replaceChildren()
+ $('codes').textContent=boxes.map((b,i)=>(i?'纸签　':'书　')+(b?b.join(', '):'未标记')).join('　　 ')
+ document.querySelectorAll('[data-kind]').forEach(b=>b.classList.toggle('active',Number(b.dataset.kind)===kind))
+ if($('hide').checked)return
+ for(const [i,box] of boxes.entries())if(box){
+  const rect=document.createElementNS('http://www.w3.org/2000/svg','rect')
+  const [x,y,r,b]=box
+  for(const [attr,v] of Object.entries({x,y,width:r-x,height:b-y,fill:'none',stroke:i?'#c03a21':'#087364','stroke-width':4}))rect.setAttribute(attr,v)
+  svg.appendChild(rect)
+ }
+}
+function pos(e){
+ const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('svg').getScreenCTM().inverse())
+ return [p.x,p.y].map(v=>Math.round(Math.max(0,Math.min(1024,v))))
+}
+function move(e){
+ if(!start)return
+ const [x,y]=start,[u,v]=pos(e)
+ hover=[Math.min(x,u),Math.min(y,v),Math.max(x,u),Math.max(y,v)]
+ paint()
+}
+$('svg').onpointerdown=e=>{
+ if(e.button!==0||start)return
+ $('svg').setPointerCapture(e.pointerId);$('hide').checked=false;start=pos(e)
+}
+$('svg').onpointermove=move
+$('svg').onpointerup=e=>{
+ if(!start)return
+ move(e)
+ if(hover[2]-hover[0]>3&&hover[3]-hover[1]>3){current().boxes[kind]=hover;kind=1-kind}
+ start=hover=null;refresh()
+}
+$('svg').onpointercancel=()=>{start=hover=null;paint()}
+document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{kind=Number(b.dataset.kind);paint()})
+$('hide').onchange=paint
+$('clear').onclick=()=>{current().boxes[kind]=null;refresh()}
+$('note').oninput=()=>{current().note=$('note').value}
+$('prev').onclick=()=>openItem(index-1)
+$('next').onclick=()=>openItem(index+1)
+$('commit').onclick=()=>{
+ const err=issue(current())
+ if(err){$('notice').textContent=err;return}
+ for(let i=1;i<d.items.length;i++){
+  const next=(index+i)%d.items.length
+  if(issue(entries[d.items[next].code])){openItem(next);return}
+ }
+ $('notice').textContent='所有条目均已完成，可以导出。'
+}
+function output(filename){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(entries,null,2)+'\n'],{type:'application/json'}))
+ const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
+}
+$('finish').onclick=()=>output('ratings.json')
+$('export').onclick=()=>output('progress.json')
+$('load').onclick=()=>$('input').click()
+$('input').onchange=async event=>{
+ const file=event.target.files[0]
+ if(!file)return
+ try{
+  if(file.size>256000)throw Error()
+  const raw=JSON.parse(await file.text())
+  if(!raw||Array.isArray(raw)||typeof raw!=='object')throw Error()
+  const next=Object.create(null)
+  for(const [key,v] of Object.entries(raw)){
+   const item=d.items.find(x=>x.code===key)
+   if(!item||item.sha256!==v.sha256||typeof v.codes!=='string'||v.codes.length!==keys.length||/[^YN?-]/.test(v.codes)||
+      !['',...Object.keys(sides)].includes(v.side)||typeof v.note!=='string'||v.note.length>700||
+      !Array.isArray(v.boxes)||v.boxes.length!==2||v.boxes.some(b=>b!==null&&(!Array.isArray(b)||b.length!==4||
+         !b.every(n=>Number.isInteger(n)&&n>=0&&n<=1024)||b[0]>=b[2]||b[1]>=b[3])))throw Error()
+   next[key]={sha256:v.sha256,codes:v.codes,side:v.side,note:v.note,boxes:v.boxes}
+  }
+  entries=next
+  openItem(Math.max(0,d.items.findIndex(i=>issue(entries[i.code]))))
+ }catch{$('notice').textContent='评分文件不匹配，原有记录已保留。'}
+ event.target.value=''
+}
+openItem(0)
+</script></body></html>

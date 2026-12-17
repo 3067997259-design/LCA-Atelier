@@ -1,0 +1,102 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>起稿里什么传到了模型 · Atelier</title>
+<style>
+*{box-sizing:border-box}:root{--paper:#fffef9;--text:#253432;--sub:#566965;--green:#1a6959;--edge:#d6d9cd;--red:#98422a}
+body{margin:auto;max-width:1456px;padding:30px clamp(12px,3vw,54px) 36px;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);background:#efeee7}
+h1,h2,h3,p,figure{margin:0}h1{font:700 clamp(28px,3.1vw,41px)/1.4 "Songti SC",SimSun,serif;letter-spacing:.04em}header p{margin-top:8px;max-width:870px}small,#stage{font:600 13px/1.6 Consolas,"Microsoft YaHei",sans-serif;color:var(--green);letter-spacing:.08em}
+h2{font-size:21px;margin:6px 0}h3{font-size:16px}
+.row,header,nav,.tools,figcaption{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.push{margin-left:auto}
+button,select{border:1px solid #c5cfc6;border-radius:7px;background:var(--paper);padding:7px 14px;font:inherit;cursor:pointer;color:var(--text)}button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}button:hover{border-color:var(--green)}
+nav{border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);margin:18px 0 15px;padding:16px 0}input{accent-color:var(--green)}label{cursor:pointer}
+a{color:var(--green);text-underline-offset:3px}main{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,348px);gap:15px}
+#compare,aside,details{background:var(--paper);border:1px solid var(--edge);border-radius:12px;min-width:0;padding:17px}
+#photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:13px}
+figcaption{margin-bottom:5px}.view{border:1px solid #d7d8ca;border-radius:5px;overflow:hidden;background:#eeede6}
+svg{display:block;width:100%;aspect-ratio:1/1}#compare>p,.small,footer{font-size:13px;color:var(--sub)}
+#compare>p{margin-top:8px}.verdict{display:flex;justify-content:space-between;gap:14px;border-top:1px solid var(--edge);padding:10px 0}.verdict b{color:var(--green)}.verdict b.same{color:var(--red)}
+#comment{margin:8px 0 17px}#shift{padding:12px;background:#edf0e5;border-radius:7px;margin-top:8px}
+#callout{border:1px solid #d3d6ca;background:#fff9ef;margin:16px 0;border-radius:10px;padding:16px 18px;font-size:16px}
+details{margin-top:16px}summary{cursor:pointer;color:var(--green);font-weight:600}code,pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}pre{background:#f2f2ed;padding:11px 15px;border-radius:6px}#sources{display:grid;grid-template-columns:1fr 1fr;gap:12px}#sources div{min-width:0}
+footer{margin-top:16px}.pair{font-size:14px;color:var(--sub)}.key{font-weight:600}
+@media(max-width:940px){main{grid-template-columns:1fr}header .push{margin-left:0}#photos{gap:7px}aside{padding:14px}#comment{margin-bottom:8px}}
+@media(max-width:600px){body{font-size:14px;padding-top:14px}nav{gap:5px}nav button,select{font-size:13px;padding:6px 9px}#compare,aside,details{padding:12px}figcaption{font-size:13px;gap:4px}figcaption a{margin-left:0!important}#sources{grid-template-columns:1fr}.tools .push{margin-left:0}#callout{font-size:14px}#photos{grid-template-columns:1fr 1fr}}
+</style></head>
+<body>
+<header><div><small>ATELIER　/　02B　·　输入核对</small><h1>画稿变了，模型能知道吗？</h1><p>每次只比较两份合法起稿。左边改设计，右边核对从纸面轮廓到布局文字的每一步。这里显示的是程序绘制的结构稿，未调用扩散模型。</p></div><a class="push" href="transfer.json">查看全部证据 ↗</a></header>
+<nav id="tabs" aria-label="选择实验"></nav>
+<main><section id="compare"><div class="tools"><h3 id="title"></h3><label class="push"><input type="checkbox" id="box" checked> 显示目标框</label><label><input type="checkbox" id="over"> 叠加另一稿轮廓</label><select id="crop" aria-label="查看范围"><option value="auto">放大关键处</option><option value="all">查看全图</option></select></div>
+<div id="photos"></div><p>绿色虚线表示最终布局框。勾选叠加后，红色表示另一稿的书或纸签轮廓。原始画布、相机和角点记录附在下方。</p></section>
+<aside><div id="stage"></div><h2 id="verdict"></h2><p id="comment"></p><div id="checks"></div><p id="shift"></p><p id="method" class="small" style="margin-top:10px"></p></aside></main>
+<p id="callout"></p>
+<details id="technical"><summary>检查两次实际输入与工作流</summary>
+<p class="small">比较完整 API 图和解析后的布局对象，按固定键序列化再求 SHA-256。同一份 API 图中的种子、模型、负面输入和采样设置也完全一致。哈希相同表示本实验输入数据相同，设备执行仍可能引入数值差异。</p>
+<div id="sources"></div></details>
+<footer>六组专门构造的例子用于定位信息丢失环节。它们不估计发生概率，也不计入生图样本。只有布局的横纵坐标和物件描述传入了这一版工作流。</footer>
+<script>
+'use strict'
+const study=/*PAYLOAD*/;
+const $=id=>document.getElementById(id)
+const make=(name,t,cls)=>{let e=document.createElement(name);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}
+const svg=(name,props)=>{let e=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v] of Object.entries(props))e.setAttribute(k,v);return e}
+const link=(name,path)=>{const e=make('a',name);e.href=path;return e}
+let n=0
+function view(c){
+ const [w,h]=c.parts[0].canvas
+ if($('crop').value==='all'||c.key==='mirror')return [0,0,w,h]
+ const focus=c.key==='spine'?'book':c.key==='punch'||c.key==='radius'?'hole':'bookmark'
+ const coords=c.parts.flatMap(p=>p.coords[focus]),x=coords.map(p=>p[0]),y=coords.map(p=>p[1])
+ const u=(Math.min(...x)+Math.max(...x))/2,v=(Math.min(...y)+Math.max(...y))/2
+ const span=Math.max(Math.max(...x)-Math.min(...x),Math.max(...y)-Math.min(...y),focus==='hole'?90:160)*1.25
+ return [u-span/2,v-span/2,span,span]
+}
+function picture(c,i,span){
+ const p=c.parts[i],other=c.parts[1-i],[w,h]=p.canvas,f=make('figure'),cap=make('figcaption')
+ const label=make('b',c.labels[i]);const raw=link('原图 ↗',p.prefix+'.png');raw.className='push small'
+ cap.append(label,raw)
+ const frame=make('div',undefined,'view')
+ const paper=svg('svg',{viewBox:span.join(' '),role:'img','aria-label':c.labels[i]})
+ paper.append(svg('image',{href:p.prefix+'.png',x:0,y:0,width:w,height:h}))
+ if($('box').checked)for(const a of p.text.items){
+  const [y,x,b,r]=a.bbox
+  paper.append(svg('rect',{x:x+w/2,y:y+h/2,width:r-x,height:b-y,stroke:'#057465','stroke-dasharray':'8 5','stroke-width':2,fill:'none','vector-effect':'non-scaling-stroke'}))
+ }
+ if($('over').checked)for(const k of ['book','bookmark','hole']){
+  paper.append(svg('polygon',{points:other.coords[k].map(q=>q.join(',')).join(' '),fill:'none',stroke:'#aa3626','stroke-width':2,'vector-effect':'non-scaling-stroke'}))
+ }
+ frame.append(paper);f.append(cap,frame);return f
+}
+function show(){
+ const c=study.cases[n]
+ $('tabs').replaceChildren(...study.cases.map((v,i)=>{
+   const b=make('button',String(i+1).padStart(2,'0')+'　'+v.title);b.setAttribute('aria-pressed',String(n===i))
+   b.onclick=()=>{n=i;show()};return b
+ }))
+ $('title').textContent=c.title
+ $('stage').textContent='样例 0'+(n+1)+'　/　0'+study.cases.length
+ const span=view(c)
+ $('photos').replaceChildren(picture(c,0,span),picture(c,1,span))
+ $('verdict').textContent=c.identical_layout?'模型收到相同的描述':'模型收到不同的描述'
+ $('comment').textContent=c.explain
+ $('checks').replaceChildren()
+ for(const [key,answer,same] of [
+  ['平涂像素',c.flat_pixels.changed.toLocaleString('zh-CN')+' px 不同',false],
+  ['程序中的原始框',c.identical_boxes?'相同':'不同',c.identical_boxes],
+  ['完整 API 图',c.identical_api?'相同':'不同',c.identical_api],
+  ['最终布局输入',c.identical_layout?'相同':'不同',c.identical_layout]]){
+    const row=make('div',undefined,'verdict')
+    row.append(make('span',key),make('b',answer,same?'same':''));$('checks').append(row)
+ }
+ $('shift').textContent=c.identical_api?'差异在提取矩形框时已经消失。':c.identical_layout?'差异在布局节点换算网格时消失。':'差异保留到了最终的布局输入。'
+ $('method').textContent=study.native?'已在本机 ComfyUI '+study.comfy+' 运行原生节点，并逐项核对 PreviewAny 的实际输出。':'这里只对照本机代码预计输出，尚未启动原生节点。'
+ $('callout').textContent='想保住这项细节　'+(c.key==='mirror'?'把物件和描述绑定到框，再单独核对成图。':c.key==='round'?'保留原始坐标，最终叠合以高精度遮罩为准。':c.key==='tilt'||c.key==='spine'?'保留书角、长轴与轮廓，交给能使用这些信息的绘制步骤。':'保留纸片与圆孔两份遮罩，用结构层决定孔位和孔径。')
+ $('sources').replaceChildren(...c.parts.map((p,i)=>{
+  const d=make('div');d.append(make('h3',c.labels[i]),link('场景 JSON',p.prefix+'.scene.json'),'　',link('API 图',p.prefix+'.api.json'))
+  if(study.native)d.append('　',link('节点回执','layout_'+String(n*2+i).padStart(3,'0')+'.result.json'))
+  d.append(make('pre','API SHA-256\n'+p.api_sha256+'\n\nLayout SHA-256\n'+p.layout_sha256+'\n\n画面框（左上原点）\n'+JSON.stringify(p.screen,null,2)+'\n\n最终输入\n'+JSON.stringify(p.text,null,2)))
+  return d
+ }))
+}
+for(const k of ['box','over','crop'])$(k).onchange=show
+show()
+</script></body></html>

@@ -1,0 +1,41 @@
+{
+  "medium": ["画法", [
+    ["pastel colors", "柔和色彩"], ["colored pencil","彩铅"], ["colored lineart","彩色线稿"],
+    ["watercolor","水彩"], ["flat color","平涂"], ["cel shading","赛璐璐阴影"],
+    ["soft shading","柔和阴影"], ["fine ink lines","细墨线"], ["paper texture","纸张纹理"]
+  ]],
+  "view": ["取景", [
+    ["from above","从上方看"], ["still life","静物"], ["overhead view","正俯视"],
+    ["high oblique view","斜俯视"], ["eye level","平视"], ["three-quarter view","四分之三视角"],
+    ["close-up","特写"], ["wide shot","远景"], ["fully in frame","完全入镜"]
+  ]],
+  "environment": ["场景与光", [
+    ["window","窗户"], ["afternoon","下午"], ["sunlight","日光"], ["wooden desk","木桌"],
+    ["maple wood","枫木"], ["diffuse daylight","漫射日光"], ["soft cast shadows","柔和投影"],
+    ["warm reflected light","暖色反光"], ["window sill","窗台"], ["overcast sky","阴天"],
+    ["late afternoon","傍晚前"], ["side lighting","侧光"]
+  ]],
+  "book": ["书本", [
+    ["open book","摊开的书"], ["blank pages","空白页"], ["ivory paper","象牙色纸"],
+    ["visible center fold","可见中缝"], ["book spine","书脊"], ["hardcover","硬封面"],
+    ["page edges","书口"], ["stacked pages","纸页厚度"]
+  ]],
+  "bookmark": ["纸签", [
+    ["one paper bookmark","一张纸书签"], ["light gray","浅灰"], ["rectangular","矩形"],
+    ["single punched hole near top","顶端附近单个圆孔"], ["narrow strip of paper","窄纸条"],
+    ["matte paper","哑光纸"], ["sharp corners","直角"], ["wood visible through hole","孔下可见木纹"]
+  ]],
+  "relationship": ["摆放关系", [
+    ["side by side","并排"], ["gap between book and bookmark","书和纸签之间留空"],
+    ["fully on table","完全在桌面上"], ["lying flat","平放"], ["parallel to spine","平行书脊"],
+    ["shorter than a page","短于书页"], ["bookmark on the left","纸签在左"], ["bookmark on the right","纸签在右"]
+  ]],
+  "exclude": ["画面限制", [
+    ["no humans","无人"], ["no text","无字"], ["plain surface","素面"], ["no tassel","无流苏"]
+  ]],
+  "future": ["人物与动作（词例，未实测）", [
+    ["seated", "坐姿"], ["both feet on the floor","双脚着地"], ["looking down","向下看"],
+    ["reading","阅读"], ["elbow resting on table","手肘支撑于桌面"], ["hand on page","手扶书页"],
+    ["fingers around a cup handle","手指环绕杯柄"], ["head tilt","歪头"], ["gaze toward the pages","视线落向书页"]
+  ]]
+}

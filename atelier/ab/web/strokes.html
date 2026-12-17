@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>四个像素，属于谁？ · 画室小样</title>
+<style>
+:root{font-family:"Microsoft YaHei","PingFang SC",sans-serif;line-height:1.75;color:#273838;background:#faf8f3;--dark:#154f50;--rule:#dcd9cd;--rose:#a33827;--blue:#1353a0;--paper:#fffefa}
+*{box-sizing:border-box}body,h1,h2,p,figure{margin:0}
+main{max-width:1150px;margin:auto;padding:32px 36px 50px}
+header, .controls, .status, .labels, .group{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+header,.controls,.status{justify-content:space-between}
+header{padding-bottom:14px;border-bottom:1px solid var(--rule)}
+small,output,.labels,footer{font-size:13px;color:#566966}small{letter-spacing:.15em}
+h1,h2{font-family:"STSong","Songti SC","SimSun",serif;color:#183d3b;line-height:1.32}
+h1{font-size:clamp(31px,4.8vw,50px);margin:22px 0 7px}h2{font-size:22px;margin-bottom:9px}
+p{font-size:15px;max-width:57em}.intro{font-size:17px;color:#455752}
+button{font:inherit;font-size:14px;min-height:39px;border:1px solid #bdc5bd;background:var(--paper);color:var(--dark);cursor:pointer;border-radius:6px;line-height:1.5;padding:.42em .95em}
+button:hover{border-color:#154f50}button:focus-visible{outline:3px solid #dd8f69;outline-offset:3px}
+button[aria-pressed=true]{color:white;border-color:var(--dark);background:var(--dark)}
+.controls{padding:21px 0 14px}.group{gap:5px}
+figure{border:1px solid #d2d6cc;padding:16px 18px;background:var(--paper);border-radius:12px}
+.work{display:grid;align-items:center;grid-template-columns:28.5% 1fr;gap:15px}
+canvas{width:100%;height:auto;display:block;border:1px solid #e5decd;border-radius:5px}#zoom{cursor:crosshair}
+.status{margin:10px 0 2px;gap:4px}.status span{font-size:14px;font-weight:600}
+.labels{margin:9px 0 0;gap:6px 22px}
+.labels b{color:var(--dark)}.labels b:nth-child(2){color:var(--rose)}.labels b:nth-child(3){color:var(--blue)}
+footer{padding:17px 0;border-top:1px solid var(--rule);margin-top:22px}
+.reading{display:grid;gap:30px;grid-template-columns:1fr 1fr;margin:22px 0 0}
+.k{font:13px Consolas,monospace;color:var(--rose);letter-spacing:.08em;padding-right:9px}
+#outcome{color:var(--dark);font-weight:600;margin-top:10px;padding:10px 14px;background:#e8f1eb;border-radius:5px;font-size:15px}
+@media(max-width:740px){main{padding:20px 16px 26px}header{font-size:13px}.intro{font-size:15px}
+ .work,.reading{grid-template-columns:1fr;gap:14px}.reading{gap:21px}figure{padding:10px}
+ #near{max-width:220px;margin:auto}button{font-size:13px;padding:.4em .66em}.controls{gap:11px}
+ .labels{gap:5px 13px}#outcome{font-size:14px}.status{display:block}.status span,output{display:block}
+}
+</style>
+<main>
+<header><small>LCA · ATELIER　 /　02D</small><small>桃子　 /　部件归属检查</small></header>
+<h1>四个像素，属于谁？</h1>
+<p class="intro">分层稿重开时，整张图一个像素也没变。单看嘴这一层，下颌线却跟了进来。切到「原图」看线往哪儿走，再看两种分法。</p>
+<div class="controls">
+<div class="group" id="camera" role="group" aria-label="机位"><button data-id="desk">写字</button><button data-id="front">正面</button></div>
+<div class="group" id="mode" role="group" aria-label="叠加显示"><button data-id="plain">原图</button><button data-id="old">旧分层</button><button data-id="diff">差异</button><button data-id="new">修正建议</button></div>
+</div>
+<figure>
+<div class="work"><canvas id="near" width="600" height="600" aria-label="300 像素原始裁切与放大区域"></canvas><canvas id="zoom" width="1408" height="528" aria-label="嘴与下颌局部放大"></canvas></div>
+<figcaption>
+<div class="status"><span id="counts" aria-live="polite"></span><output id="locator">移动到放大图上查看原图坐标</output></div>
+<div class="labels"><b>■　保留</b><b>×　从嘴层移出</b><b>＋　补入嘴层</b><span>虚线为原来的搜索范围</span></div>
+<div id="outcome"></div>
+</figcaption>
+</figure>
+<div class="reading">
+<section><h2><span class="k">01</span>把整条线看完</h2><p id="cause"></p></section>
+<section><h2><span class="k">02</span>眼神变了，嘴还在原位</h2><p id="check"></p></section>
+</div>
+<footer>图中彩标只供检查。原作与已封存的工程均未改动。两张画的笔迹已经看过，本页记录事后排查，不能据此推算别的角色也能分对。所有素材均已内嵌，可断网查看。</footer>
+</main>
+<noscript>请启用 JavaScript 查看两种分层。</noscript>
+<script type="application/json" id="dossier">@@DATA@@</script>
+<script>@@CODE@@</script>
+</html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:; script-src 'unsafe-inline'">
+<title>Atelier · 画室实验台</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f7f5ee;color:#303631;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif;padding:0 4%;max-width:1400px}header,nav,.controls,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:24px 0 14px;border-bottom:1px solid #cdd2c6;justify-content:space-between}header b{font:italic 600 30px Georgia;color:#245a50}small,.label{color:#55766c;letter-spacing:.09em;font-size:12px;font-weight:600}h1{font:600 29px/1.3 Georgia,"Microsoft YaHei";margin:14px 0}nav{padding:17px 0}button,a{font:inherit;border-radius:9px;border:1px solid #c9d1c5;color:#355d53;background:white;padding:7px 14px;text-decoration:none;cursor:pointer}button[aria-pressed=true],a.main{color:white;background:#26574d;border-color:#26574d}button:hover,a:hover{box-shadow:0 2px 5px #19362421}main{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(290px,1fr);gap:4%;padding:6px 0 26px}.stage{position:relative;overflow:hidden;border-radius:15px;aspect-ratio:1;isolation:isolate;background:#dedfd8;max-height:71vh;max-width:71vh;margin:auto}.stage img{position:absolute;inset:0;width:100%;height:100%;transform-origin:64.5% 39.5%}.stage .cover{position:absolute;inset:0;clip-path:inset(0 0 0 var(--cut,50%))}.stage:after{content:'';position:absolute;left:var(--cut,50%);width:2px;top:0;bottom:0;background:#fff;box-shadow:0 0 5px #0004}.zoom img{transform:scale(4)}.controls{padding:13px 0;justify-content:center}.controls input{width:45%;accent-color:#245a50}p{color:#515c56;margin:12px 0 20px}aside{padding:14px 0}.row{padding:13px 0;border-bottom:1px solid #daddd4;justify-content:space-between}.row b{font-size:20px;color:#26574d;font-weight:600;font-variant-numeric:tabular-nums}.actions{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0}.note{background:#ecebe1;border-radius:12px;padding:16px;color:#536057}.note b{display:block;margin-bottom:5px}footer{color:#667368;margin:0 0 25px;border-top:1px solid #d1d6cc;padding:15px 0;font-size:13px}@media(max-width:800px){main{grid-template-columns:1fr;gap:0}.stage{width:100%}header b{font-size:23px}h1{font-size:24px}button{font-size:14px;padding:6px 9px}}
+</style>
+<header><b>Atelier &nbsp; <span style="font:17px system-ui">画室实验台</span></b><small>01 &nbsp; / &nbsp; 实验基础设施 &nbsp; · &nbsp; 本地回放</small></header>
+<nav aria-label="对照模式"></nav>
+<main><section>
+<div class="stage zoom" id="stage"><img id="base" alt="原图"><div class="cover"><img id="edit" alt="结果"></div></div>
+<div class="controls"><span>原图</span><input type="range" min="0" max="100" value="50" aria-label="左右比较"><span id="other">结果</span><button id="zoom">看全图</button></div>
+</section><aside>
+<small id="kicker"></small><h1 id="title"></h1><p id="description"></p>
+<div id="rows"></div>
+<div class="actions"><a class="main" id="ora" download>下载分层 ORA</a><a id="png" target="_blank">打开原尺寸结果</a></div>
+<div class="note"><b>这组实验回答了什么？</b><span id="note"></span></div>
+</aside></main>
+<footer id="foot"></footer>
+<script>
+const data=/*PAYLOAD*/;
+const $=s=>document.querySelector(s),stage=$('#stage'),slider=$('input');
+const d=data.demo+'/',c=data.comfy+'/',m=data.patch.metrics,fmt=n=>n.toLocaleString('zh-CN');
+const tabs=['抬眼差分','修改区域','TAESD','TAESDXL'];
+function show(i){
+ const mode=i<2, model=data.models[i-2], stats=model?.difference;
+ $('#base').src=mode?d+'original.png':c+'input/source.png';
+ $('#edit').src=mode?d+(i?'final-difference.png':'final.png'):c+'output/'+model.output;
+ $('#other').textContent=i===1?'差异':'结果';
+ $('#kicker').textContent=mode?'03  /  分层画布 · 1254 × 1254':'02  /  本地编解码 · 512 × 512';
+ $('#title').textContent=mode?['桃子从笔记本上抬眼','只有目光发生变化'][i]:tabs[i]+' 重建';
+ $('#description').textContent=mode?(i?'将差异放大 6 倍。黑色表示像素完全一致，亮色表示发生变化。':'移动滑块比较抬眼前后。已有差分独立放在上层，隐藏它就能回到原始画面。'):'将同一张写字近景编码到潜空间再解码，观察未经扩散采样时的基础损失。';
+ let items=mode?[['目标区域变化',fmt(m.inside_final.changed)+' px'],['保护区变化',fmt(m.outside_final.changed)+' px'],['Krita 回读图层',data.native.layers.length+' 层'],['Krita 整图变化',data.native.krita_png.changed+' px']]:[['平均绝对差',stats.mae.toFixed(3)+' / 255'],['最大通道差大于 10',fmt(stats.above_10)+' px'],['执行耗时',model.seconds+' s'],['执行设备','CPU']];
+ $('#rows').replaceChildren(...items.map(([label,value])=>{let el=document.createElement('div'),b=document.createElement('b'); el.className='row';b.textContent=value;el.append(label,b);return el}));
+ $('#note').textContent=mode?'验证已采用差分能否无损交给 Krita。这里回放的是已有素材，自动生成新表情留待后续实验。':'两组小型编码器都可能改变未指定的区域。结果只反映编解码误差，无法判断生成模型的画质排名。';
+ $('#ora').hidden=!mode;$('#ora').href=d+'project.ora';$('#png').href=$('#edit').src;
+ document.querySelectorAll('nav button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+ slider.value=50;slider.oninput()
+}
+tabs.forEach((t,i)=>{let b=document.createElement('button');b.textContent=t;b.onclick=()=>show(i);$('nav').append(b)});
+slider.oninput=()=>stage.style.setProperty('--cut',slider.value+'%');
+$('#zoom').onclick=()=>{$('#zoom').textContent=stage.classList.toggle('zoom')?'看全图':'放大眼部'};
+$('#foot').textContent='索引 '+fmt(data.catalog.rows)+' 项 · 已核对 '+data.catalog.manifest_targets+' 个清单目标 · 已回放 '+data.catalog.patches+' 张差分 · 已准备 '+data.recipes+' 份待实测生成配方';
+show(0);
+</script>
+</html>

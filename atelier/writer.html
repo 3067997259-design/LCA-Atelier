@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>写词台 · MOSS-Image SFT</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1470px;padding:25px 3vw 50px;background:#efeee9;color:#243333;font:15px/1.65 "Segoe UI","Microsoft YaHei UI",sans-serif;--green:#22665b;--border:#d7d8cd}
+header,nav,.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}header{justify-content:space-between}h1,h2,h3,p{margin:0}h1{font:600 28px/1.35 Georgia,"SimSun",serif}h2{font-size:17px;margin-bottom:10px}h3{font-weight:600;font-size:14px;margin:12px 0 5px}.muted{color:#546560;font-size:13px}small{color:var(--green);letter-spacing:.06em;font-weight:700}button,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid #cdd1c5;border-radius:7px;background:#fcfbf7;padding:6px 10px;white-space:normal;text-align:left}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #af6a40;outline-offset:1px}button:disabled{opacity:.45;cursor:default}button:not(:disabled):hover{border-color:#55796d}
+button.active,button[aria-pressed=true]{background:#dfeee4;border-color:#afcec0;color:#15584d}.primary{background:var(--green);color:white;border-color:var(--green)}
+main{display:grid;grid-template-columns:minmax(250px,.83fr) minmax(330px,1.15fr) minmax(330px,1.05fr);gap:14px;margin:18px 0}
+section,details{padding:17px 18px;border-radius:13px;border:1px solid var(--border);background:#fcfbf7;overflow:hidden}
+#bank{max-height:680px;overflow-y:auto;padding:2px}.words{display:flex;flex-wrap:wrap;gap:5px}.words button{font-size:13px;padding:4px 7px}
+.words button span{display:block;color:#66716b;font-size:12px}
+textarea,input{width:100%;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:14px;background:white}textarea{display:block;resize:vertical;line-height:1.48;margin:4px 0 10px}label{font-weight:600;font-size:14px}label.off{color:#7c8481}nav button{padding:5px 10px;font-size:14px}
+fieldset{border:none;padding:0;margin:0}#positive,#negativePreview{white-space:pre-wrap;font-size:14px;color:#253738;padding:13px;background:#edeee7;border-radius:6px;overflow:auto;max-height:470px;overflow-wrap:anywhere}
+#notes{background:#f8efdf;color:#784228;padding:7px 10px;border-radius:5px;margin:10px 0;font-size:13px}#notes:empty{display:none}
+#counter{color:#285e54;font-size:13px}.summary{margin-top:12px}.help{margin-bottom:14px}a{color:#22675d}summary{cursor:pointer;font-weight:600}details p{margin-top:10px}footer{margin-top:14px}.error{color:#a04030}
+@media(max-width:1050px){main{grid-template-columns:1fr 1.3fr}section:last-child{grid-column:1/3}#bank{max-height:650px}}
+@media(max-width:700px){body{padding:13px}main{display:flex;flex-direction:column}section{padding:14px}#bank{max-height:220px}.words button span{display:inline;margin-left:5px}}
+</style></head>
+<body>
+<header><div><small>ATELIER　/　02A　·　MOSS-IMAGE SFT</small><h1>写词台</h1></div>
+<div class="row"><input id="loadFile" type="file" accept=".json" hidden><button id="loadBrief">导入描述</button><button id="clear">恢复初始写法</button><button id="briefSave">保存描述</button><button id="graphSave" class="primary">导出工作流</button></div></header>
+<p id="origin" class="muted summary">窗边的书　·　用同一份画面描述比较五种输入。编辑只在本页生效，不上传，不启动模型。</p>
+<main>
+<section><h2>01　中英词典</h2><p class="muted help">点击词条添加或移除。这里整理的是画面用语，单个词的效果还需实测。</p>
+<input id="search" type="search" aria-label="筛选中英文词条" placeholder="搜索圆孔、spine 或者俯视">
+<div id="bank"></div></section>
+<section><h2>02　拆开写，组合用</h2>
+<label for="short">简短描述 · A</label><textarea rows="4" id="short"></textarea>
+<label for="summary">整体场景与画法 · C D E</label><textarea rows="5" id="summary"></textarea>
+<label for="book">物件 1　书 · C D E</label><textarea rows="3" id="book"></textarea>
+<label for="bookmark">物件 2　纸签 · C D E</label><textarea rows="3" id="bookmark"></textarea>
+<label for="tags">标签 · B D</label><textarea rows="5" id="tags"></textarea>
+<label for="negative">排除项 · 各组共用</label><textarea rows="2" id="negative"></textarea>
+<p class="muted">逗号分隔标签。先锁定物件数量、位置和接触关系，再修改画法。</p>
+</section>
+<section><h2>03　模型会读到什么</h2><nav id="variants"></nav>
+<p class="muted summary" id="usage"></p>
+<div id="where" class="row" style="margin:9px 0" hidden></div>
+<h3>正面输入</h3><div id="positive" tabindex="0"></div>
+<div id="counter"></div>
+<h3>负面输入</h3><div id="negativePreview" tabindex="0"></div>
+<div id="notes" role="status"></div>
+<div class="row summary"><label for="seed">导出用种子</label><select id="seed" style="font:inherit;background:white;border:1px solid #cdd1c5;border-radius:6px;padding:4px 8px"><option>1729</option><option>2718</option><option>3141</option></select></div>
+<div class="row summary"><button id="copy">复制正面输入</button><button id="positiveSave">下载提示词</button></div>
+<p id="status" class="muted summary" role="status"></p>
+</section>
+</main>
+<details open><summary>怎样把需求写成画面？</summary>
+<p>① 短句先列可见事实。把镜头、光照和画法写在整体描述里，把颜色、形状和孔位分别写进所属物件。</p>
+<p>② “在旁边”可以具体成“两个物件之间能看见一条木纹”。需要左右控制时直接指定框。E 组用当前起稿的框，输入预览展示经过网格换算的坐标。两个物件的类别都是 object。改框后请重新导出。</p>
+<p>③ 当正确性依赖某个位置或动作时，保留检查清单。框没有办法把圆孔、骨骼或手指接触精确传给模型。输入完整也不保证成图合格。</p>
+<p>④ 自动扩写适合探索，但可能改变已确认的细节或丢失框。本页按字段直接组合，所有导出的工作流都跳过自由扩写，采用 CPU 文本编码与分块解码。默认种子 1729，25 步。种子只写入采样图。不要把自动增强再叠到布局 JSON 上。</p>
+</details>
+<details style="margin-top:12px"><summary>打开官方模板时要核对什么？</summary>
+<p>本机两份模板都带文本增强器。连接到子图的开关初始关闭，SLG 开关初始开启。画室的固定基准两项都关闭。模板更新后重新核对，避免误把额外采样差异解释成提示词差异。</p>
+<p>书和纸签都属于物件。示例模板中第二框预填为人物，画室导出时已清空这个选项。预览坐标以画布中心为原点，顺序为上、左、下、右。少量取整差异来自布局节点的千分网格。</p>
+<p>把正面输入想象成已经完成的插画说明。按需要描述主体、动作、空间、场所、镜头、光照、色调和可见文字。校对数量、颜色、接触面和遮挡关系，删除互相矛盾的词。当你只想换画法时，单独保存原始描述再调整。</p>
+</details>
+<footer class="muted">写作依据　<a href="https://docs.comfy.org/tutorials/image/moss-image/moss-image" rel="noreferrer" target="_blank">ComfyUI MOSS 教程</a>　<a href="https://github.com/OpenMOSS/MOSS-Image/blob/main/USERGUIDE_ZH.md" rel="noreferrer" target="_blank">OpenMOSS Base 指南</a>　<a href="templates.json">本机模板信息</a>　<a href="layout-draft.json">初始左上角坐标草案</a></footer>
+<script>
+'use strict'
+const ctx=/*PAYLOAD*/;
+const $=id=>document.getElementById(id),copy=obj=>JSON.parse(JSON.stringify(obj))
+function readPlacement(){
+ if(!location.hash)return
+ const d=JSON.parse(decodeURIComponent(location.hash.slice(1)))
+ const pair=(arr,n)=>Array.isArray(arr)&&arr.length===n&&arr.every(Number.isInteger)
+ if(!pair(d.canvas,2)||d.canvas.some(v=>v<512||v>1536||v%16!==0)||!['right','left'].includes(d.side)||
+ !Array.isArray(d.boxes)||d.boxes.length!==2||!Array.isArray(d.native)||d.native.length!==2)throw Error("Invalid placement")
+ const [width,height]=d.canvas
+ for(const [i,box] of d.boxes.entries()){
+  if(!pair(box,4)||!pair(d.native[i],4))throw Error("Invalid bounds")
+  const [x,y,r,b]=box,[u,v,w,h]=d.native[i]
+  if(x<0||y<0||r>width||b>height||x>=r||y>=b||u>=w||v>=h||
+     u < -height/2||w>height/2||v < -width/2||h>width/2||
+     Math.max(Math.abs(x-v-width/2),Math.abs(y-u-height/2),Math.abs(r-h-width/2),Math.abs(b-w-height/2))>2)throw Error('Mismatch')
+  Object.assign(ctx.graph['10'].inputs.editor_state.__value__[i],{x,y,width:r-x,height:b-y})
+  ctx.layout.items[i].bbox=d.native[i]
+ }
+ for(const id of ['4','10','11']) Object.assign(ctx.graph[id].inputs,{width,height})
+ ctx.scene.side=d.side;ctx.scene.canvas=d.canvas
+ $('origin').textContent='已载入起稿台当前构图　·　纸签在书'+(d.side==='right'?'右侧':'左侧')+'。切换至 E 保留位置。文件链接仍指向初始稿。'
+}
+const textKeys=['short','summary','book','bookmark','negative']
+const usage={
+ A:'短句基准。只读取左侧简短描述。',
+ B:'只使用英文标签。名词能指出物件，复杂的接触和空间关系可能丢失。',
+ C:'整体、书、纸签按顺序拼接。作者控制扩写，保留每条约束的来源。',
+ D:'标签放在描述前。重复或冲突的特征会增加歧义。',
+ E:'使用原生布局节点。每个框独立绑定描述，输出与起稿尺寸一致。'
+}
+let mode=location.hash?'E':'C',compiled=null
+try{readPlacement()}catch{document.body.textContent='构图数据无法通过检查，请从起稿台重新打开。';throw Error('Bad layout fragment')}
+function setBrief(b){for(const k of textKeys)$(k).value=b[k];$('tags').value=b.tags.join(', ');$('search').value='';update()}
+function restore(){$('seed').value='1729';setBrief(ctx.brief)}
+$('loadBrief').onclick=()=>$('loadFile').click()
+$('loadFile').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ try{
+  if(f.size>131072)throw Error()
+  const b=JSON.parse(await f.text())
+  if(!b||Object.keys(b).sort().join()!==Object.keys(ctx.brief).sort().join()||
+     textKeys.some(k=>typeof b[k]!=='string'||!b[k].trim()&&k!=='negative'||b[k].length>2400)||
+     !Array.isArray(b.tags)||!b.tags.length||b.tags.length>96||
+     b.tags.some(t=>typeof t!=='string'||!t.trim()||t.length>96||/[,，\r\n]/.test(t))||
+     new Set(b.tags.map(t=>t.trim().toLowerCase())).size!==b.tags.length||
+     Object.values(b).some(v=>/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(String(v))))throw Error()
+  setBrief(b)
+  $('status').textContent='已载入描述，构图与种子未变。'
+ }catch{$('status').textContent='描述不符合格式，已保留原有输入。'}
+ e.target.value=''
+}
+$('seed').onchange=update
+function draft(){
+ const b=Object.fromEntries(textKeys.map(k=>[k,$(k).value.trim()]))
+ b.tags=$('tags').value.split(/[,，\n]/).map(t=>t.trim()).filter(Boolean)
+ return b
+}
+function terms(b){
+ const search=$('search').value.trim().toLowerCase(),node=$('bank'),pos=node.scrollTop
+ node.replaceChildren()
+ const filled=b.tags.map(t=>t.toLowerCase())
+ for(const [title,entries] of Object.values(ctx.terms)){
+  const found=entries.filter(t=>(title+t.join(' ')).toLowerCase().includes(search))
+  if(!found.length)continue
+  const name=document.createElement('h3');name.textContent=title
+  const group=document.createElement('div');group.className='words'
+  for(const [en,zh] of found){
+   const btn=document.createElement('button'),description=document.createElement('span')
+   btn.textContent=zh;description.textContent=en;btn.appendChild(description)
+   btn.setAttribute('aria-pressed',String(filled.includes(en)))
+   btn.onclick=()=>{const tags=draft().tags,idx=tags.findIndex(t=>t.toLowerCase()===en)
+    if(idx===-1)tags.push(en);else tags.splice(idx,1)
+    $('tags').value=tags.join(', ')
+    if(!['B','D','E'].includes(mode))mode='D'
+    update()
+   }
+   group.appendChild(btn)
+  }
+  node.append(name,group)
+ }
+ if(!node.children.length)node.textContent='没有匹配词条，可以自行输入。'
+ node.scrollTop=pos
+}
+function build(b){
+ const graph=copy(ctx.graph)
+ graph['8'].inputs.seed=Number($('seed').value)
+ const tags=b.tags.join(', '),full=[b.summary,b.book,b.bookmark].join(' ')
+ let positive
+ if(mode==='E'){
+  positive=copy(ctx.layout)
+  graph['11'].inputs.prompt=positive.summary.caption=b.summary
+  for(const [i,k] of ['book','bookmark'].entries()){
+   graph['10'].inputs.editor_state.__value__[i].metadata.desc=b[k]
+   positive.items[i].caption=b[k]
+  }
+ }else{
+  for(const n of ['10','11','12'])delete graph[n]
+  positive={A:b.short,B:tags,C:full,D:tags+'. '+full}[mode]
+  graph['6'].inputs.text=positive
+ }
+ graph['7'].inputs.text=b.negative
+ return {mode,positive,negative:b.negative,graph}
+}
+function review(b,pos){
+ const out=[]
+ const required=textKeys.filter(k=>k!=='negative')
+ const errors=[]
+ if(required.some(k=>!b[k])||!b.tags.length)errors.push('请补齐简短描述、场景、物件和标签。')
+ if(textKeys.some(k=>b[k].length>2400)||b.tags.length>96||b.tags.some(t=>t.length>96))errors.push('输入过长，请压缩描述或标签。')
+ if(new Set(b.tags.map(t=>t.toLowerCase())).size!==b.tags.length)errors.push('标签有重复，请先合并。')
+ if(Object.values(b).some(v=>/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(String(v))))errors.push('请输入普通文本。')
+ const clean=pos.toLowerCase()
+ if(mode==='E'&&b.tags.join(', ')!==ctx.brief.tags.join(', '))out.push('E 保留构图框。标签仅用于 B、D，需要的描述请写进整体或物件。')
+ if(!/rectangular|rectangle|长方形|矩形/.test(clean))out.push('纸签长方形轮廓未写明。')
+ if(!/(light|pale)[ -]gr[ae]y|浅灰/.test(clean))out.push('纸签的浅灰色可能缺失。')
+ if(/(on (top of )?(the )?(book|page)|书上|页上)/.test(clean)&&/beside|gap between|并排|旁边/.test(clean))out.push('请确认纸签在书旁还是书上。')
+ if(!/bookmark|书签/.test(clean))out.push('当前正面输入没有明确提到书签。')
+ if(!/hole|圆孔|开孔|打孔/.test(clean))out.push('圆孔描述可能缺失。')
+ if(!/beside|side by side|gap between|并排|旁边/.test(clean))out.push('建议说明书和纸签的相对位置。')
+ if(/no humans|no people|无人/.test(clean)&&/seated|reading|fingers|手扶|坐姿/.test(clean))out.push('无人场景与人物动作可能冲突。')
+ if(/bookmark on the right/.test(clean)&&/bookmark on the left/.test(clean))out.push('书签侧别相互矛盾。')
+ const neg=b.negative.toLowerCase().split(/[,，]/).map(v=>v.trim())
+ if(b.tags.some(v=>neg.includes(v.toLowerCase()))&&['B','D'].includes(mode))out.push('同一个标签同时被要求和排除。')
+ if(mode==='E'&&clean.includes('bookmark on the '+(ctx.scene.side==='right'?'left':'right')))out.push('书签位置与画框方向冲突。')
+ const blocked=errors.length>0
+ for(const k of ['graphSave','positiveSave','briefSave','copy'])$(k).disabled=blocked
+ $('notes').textContent=errors.concat(out).join(' ')
+}
+function update(){
+ const b=draft()
+ terms(b)
+ for(const btn of $('variants').children)btn.classList.toggle('active',btn.dataset.mode===mode)
+ $('usage').textContent=usage[mode]
+ compiled=build(b)
+ const badges=$('where')
+ badges.replaceChildren();badges.style.display=mode==='E'?'flex':'none'
+ if(mode==='E'){
+  const [w,h]=ctx.scene.canvas
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 '+w+' '+h)
+  svg.setAttribute('style','height:76px;max-width:148px;border:1px solid #b9c5b8;background:#f4efd9')
+  svg.setAttribute('aria-label','当前布局框')
+  for(const [i,box] of compiled.graph['10'].inputs.editor_state.__value__.entries()){
+    const rect=document.createElementNS('http://www.w3.org/2000/svg','rect')
+    for(const k of ['x','y','width','height'])rect.setAttribute(k,String(box[k]))
+    rect.setAttribute('fill',i?'#ad5641':'#287365')
+    svg.append(rect)
+  }
+  const tip=document.createElement('span')
+  tip.textContent='绿色为书，红色为纸签。纸签在'+(ctx.scene.side==='right'?'右侧':'左侧')+'。'
+  tip.className='muted'
+  badges.append(svg,tip)
+ }
+ const pos=typeof compiled.positive==='string'?compiled.positive:JSON.stringify(compiled.positive)
+ $('positive').textContent=mode==='E'?JSON.stringify(compiled.positive,null,2):pos
+ $('negativePreview').textContent=b.negative||'（空）'
+ $('counter').textContent=pos.length+' 字符　·　'+ctx.scene.canvas.join(' × ')+' px'
+ $('status').textContent=''
+ review(b,pos)
+}
+function down(file,data){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}))
+ const a=document.createElement('a');a.href=url;a.download=file;a.click()
+ setTimeout(()=>URL.revokeObjectURL(url),3000)
+ $('status').textContent='已请求下载 '+file
+}
+for(const [code,label] of Object.entries(ctx.titles)){
+ const btn=document.createElement('button');btn.dataset.mode=code;btn.textContent=code+' '+label
+ btn.onclick=()=>{mode=code;update()}
+ $('variants').appendChild(btn)
+}
+for(const k of [...textKeys,'tags'])$(k).oninput=update
+$('search').oninput=()=>terms(draft())
+$('briefSave').onclick=()=>down('brief.json',draft())
+$('clear').onclick=restore
+$('graphSave').onclick=()=>down('prompt-'+mode+'.api.json',compiled.graph)
+$('positiveSave').onclick=()=>down('prompt-'+mode+'.json',{mode,positive:compiled.positive,negative:compiled.negative})
+$('copy').onclick=async()=>{
+ const t=typeof compiled.positive==='string'?compiled.positive:JSON.stringify(compiled.positive)
+ try{await navigator.clipboard.writeText(t);$('status').textContent='正面输入已复制'}
+ catch{const range=document.createRange();range.selectNodeContents($('positive'));const selection=getSelection();selection.removeAllRanges();selection.addRange(range);$('status').textContent='已选中内容，可用 Ctrl+C 复制。'}
+}
+restore()
+</script></body></html>

@@ -1,0 +1,23 @@
+{
+  "source": "runs/20261217T023408Z-atelier-v2-dev03-d934",
+  "r3_manifest_sha256": "0d6ca0aceb74a578a0b8df4cb079af6362278969ce660bd1a8dc8e27adc739ed",
+  "installed": "v2-m24/v2",
+  "modified": {
+    "atelier2/providers.py": "647612329390204197905da969ca8d5b536501fbb4870cda52f4ef443ebc5cba",
+    "tests/provider_lab.py": "9241fa09a01e94593d6b9f1ecabf72355931e66ec755ae4d4defb35b364ebbe1",
+    "atelier2/provider_data.py": "323645243b4fc2dfe7614c6f274f630135e1560b17d27167fa780aace9e518e3",
+    "atelier2/transport.py": "c2206f6d886a70f1b2ef8b94e9f939a8e1bfcb22dc144e13af39560f630745de",
+    "CLI.md": "10ffd02d40a625b8a77490d3d30aaecfd3f91b5bcffd2de66033de21b0fd0ffe",
+    "atelier2/provider_cli.py": "cb64642021c1771d519db952e1cc16702bb01f9594c9660e6376c321ba542e41",
+    "web/models.js": "02feb3f6547ff61c86734baa29b546fe7877f7f2a9d6037ac42a07c4d111a940",
+    "TESTING.md": "ee370ca4ea04e46c8f1f6f36fb6b5b574aaad38d82117a6d99e9f23681b93b7c",
+    "PROTOCOL.md": "a518cca6960f04c9ac844d0705f058f6ff17a238652da902021fafcc33feb561",
+    "README.md": "30aa0b9fbb625a4a69d06b95e0893a66ebcc83d3adc1faaa867f09536f644088"
+  },
+  "added": {
+    "tests/test_local_proxy.py": "8664c7914158ee51fe7472001d19e00d5da2804b4267b52317bae5f5235a1589",
+    "tests/probe_local_proxy.py": "67682835a4d9ef754c9bc284f12761ba90f44de9bf01ea2052583a561f47c4f1"
+  },
+  "product_count": 152,
+  "runtime_count": 971
+}

@@ -1,0 +1,192 @@
+{
+  "schema": "atelier-ab-plan/1",
+  "status": "proposal_only",
+  "date": "2026-12-15",
+  "protocol": "02d-ab-persist-01.md",
+  "budget": {
+    "wall_minutes": 720,
+    "closeout_minutes": 60,
+    "core": 24,
+    "extension": 6,
+    "retries_total": 2,
+    "retries_per_job": 1,
+    "max_sampling_attempts": 32,
+    "max_attempt_minutes": 16,
+    "stop_gpu_after_consecutive_resource_faults": 2,
+    "colab_compute_units": 0,
+    "concurrency": 1
+  },
+  "resources": {
+    "min_commit_free_KiB": 7040000,
+    "min_available_KiB": 5170000,
+    "min_C_free_MiB": 3072,
+    "min_D_free_MiB": 8192,
+    "max_new_MiB": 4096
+  },
+  "common": {
+    "model": "moss_image_sft_int8_convrot",
+    "size": [
+      1024,
+      1024
+    ],
+    "batch": 1,
+    "steps": 25,
+    "cfg": 2.5,
+    "sampler": "er_sde",
+    "scheduler": "simple",
+    "map_strength": 1,
+    "map_start": 0,
+    "map_end": 1,
+    "denoise": {
+      "P": 0.8,
+      "A1": 0.45,
+      "Q0": 1,
+      "Q1": 0.8,
+      "Q2": 0.8,
+      "Q3": 0.55,
+      "glance": 0.45,
+      "think": 0.45,
+      "eyes": 0.45,
+      "relief": 0.55,
+      "insert": 0.65
+    }
+  },
+  "invariants": {
+    "hairclip_owner": "qingxi",
+    "hairclip_anatomical_side": "left",
+    "frontal_screen_side": "right",
+    "acceptance": "experimental_only",
+    "allow_upload": false,
+    "allow_training": false,
+    "allow_lca_runtime": false
+  },
+  "sources": {
+    "sketch": {
+      "role": "source",
+      "path": "runs/20261214T142636Z-02d-origin-c19b75569a/drawing.jpg",
+      "sha256": "17df9c83e2eba9b2c9f6d8a0660dc1b40a6d779ae0d796d1d92134c2a89a3a99"
+    },
+    "clean": {
+      "role": "derived",
+      "path": "runs/20261214T143932Z-02d-intake-5d4cab3745/clean.png",
+      "sha256": "33744ec6b7b5cf5a57ce6085b2843b73b0eb0c76d4aa0706a72f5f0344cf6d91"
+    },
+    "ink": {
+      "role": "derived",
+      "path": "runs/20261214T143932Z-02d-intake-5d4cab3745/graphite.png",
+      "sha256": "fe87fa948ec2826cefa489fb75eb033c7382f19dc4f691d4b6aa309e91db7ece"
+    },
+    "blue": {
+      "role": "derived",
+      "path": "runs/20261214T143932Z-02d-intake-5d4cab3745/construction.png",
+      "sha256": "27e023421ff78e1a77f867bd7bc9942e42508a604e11b00426386b9d559e5bc2"
+    },
+    "observations": {
+      "role": "legacy_geometry_only",
+      "path": "runs/20261214T143932Z-02d-intake-5d4cab3745/observations.json",
+      "sha256": "9a5712f672484a2ada9dd37cbc3d8dfe455faeaaef37a1f5e1110a4173eb29f8"
+    },
+    "painted": {
+      "role": "review_only",
+      "path": "data/02d1/source/color.jpg",
+      "sha256": "b062a2278b83652728dadaef5eda556871386d404554c7d2db85deac18cbf5f9"
+    },
+    "desk": {
+      "role": "base",
+      "path": "D:/love, college&agent/src/renderer/src/assets/character/taozi/approved/desk-writing_calm.png",
+      "sha256": "c981b9be4b1d5467d1395e5c2c063d03039f0428462c2fc2e440177d336279ae"
+    },
+    "front": {
+      "role": "base",
+      "path": "D:/love, college&agent/src/renderer/src/assets/character/taozi/approved/facing-user_calm.png",
+      "sha256": "2bf35342cdb89202a0305ad27cf8d3d0e7f65937736de32bb8ce19288b21729a"
+    },
+    "desk_crop": {
+      "role": "crop",
+      "path": "D:/love, college&agent/art/retouch/2026-10-18-face-deltas/desk-writing_calm__look-up-base-work.png",
+      "sha256": "4c1052d6dfe5f60caec9935475dae5e6019caec24a4b81386a059d0eadd2d7d1"
+    },
+    "front_crop": {
+      "role": "crop",
+      "path": "D:/love, college&agent/art/retouch/2026-10-18-face-deltas/facing-user_think-base-work.png",
+      "sha256": "501742ead6416f98da1e095b8835b7af3ae0ad380b00bdd6fa6d175e7adb4cfb"
+    },
+    "base_lock": {
+      "role": "lock",
+      "path": "tools/moss-lock.json",
+      "sha256": "3a5c62255915bfca04fd1863fd8be977c8722a77c532778cf26fd0dc4f0b4abf"
+    },
+    "control_lock": {
+      "role": "lock",
+      "path": "tools/control-lock.json",
+      "sha256": "a3008c2efedfa0e73375f2072b250e28aa5104e9ef05d1366eed091405a4b1d8"
+    }
+  },
+  "derived_at_runtime": [
+    "fixture",
+    "book_scene",
+    "sealed_parent"
+  ],
+  "crop_xywh": {
+    "desk_crop": [
+      680,
+      400,
+      300,
+      300
+    ],
+    "front_crop": [
+      700,
+      340,
+      300,
+      300
+    ]
+  },
+  "parent_order": [
+    "A2-Q0-1729",
+    "A2-Q1-1729",
+    "A2-Q2-1729",
+    "A2-Q3-1729",
+    "A2-Q0-2718",
+    "A2-Q1-2718",
+    "A2-Q2-2718",
+    "A2-Q3-2718",
+    "A2-Q0-3141",
+    "A2-Q1-3141",
+    "A2-Q2-3141",
+    "A2-Q3-3141",
+    "A1-color-1729",
+    "A1-color-2718"
+  ],
+  "jobs": [
+    {"id":"P-left-1729","tier":"core","group":"P","arm":"left","seed":1729,"source":"fixture","needs":["masked","maps"],"after":[]},
+    {"id":"P-right-1729","tier":"core","group":"P","arm":"right","seed":1729,"source":"fixture","needs":["masked","maps"],"after":[]},
+    {"id":"A1-color-1729","tier":"core","group":"A1","arm":"color","seed":1729,"source":"clean","needs":[],"after":[]},
+    {"id":"A2-Q0-1729","tier":"core","group":"A2","arm":"Q0","seed":1729,"source":"clean","needs":["vision"],"after":[]},
+    {"id":"A2-Q1-1729","tier":"core","group":"A2","arm":"Q1","seed":1729,"source":"clean","needs":["masked","partial"],"after":[]},
+    {"id":"A2-Q2-1729","tier":"core","group":"A2","arm":"Q2","seed":1729,"source":"clean","needs":["masked","partial","maps","probe_ok"],"after":[]},
+    {"id":"A2-Q3-1729","tier":"core","group":"A2","arm":"Q3","seed":1729,"source":"clean","needs":["masked","donor_ok"],"after":["A2-Q0-1729"]},
+    {"id":"glance-flat-1729","tier":"core","group":"glance","arm":"flat","seed":1729,"source":"desk_crop","needs":["masked"],"after":[]},
+    {"id":"glance-layers-1729","tier":"core","group":"glance","arm":"layers","seed":1729,"source":"desk_crop","needs":["masked","package"],"after":[]},
+    {"id":"think-flat-1729","tier":"core","group":"think","arm":"flat","seed":1729,"source":"front_crop","needs":["masked"],"after":[]},
+    {"id":"think-layers-1729","tier":"core","group":"think","arm":"layers","seed":1729,"source":"front_crop","needs":["masked","package"],"after":[]},
+    {"id":"A1-color-2718","tier":"core","group":"A1","arm":"color","seed":2718,"source":"clean","needs":[],"after":[]},
+    {"id":"A2-Q0-2718","tier":"core","group":"A2","arm":"Q0","seed":2718,"source":"clean","needs":["vision"],"after":[]},
+    {"id":"A2-Q1-2718","tier":"core","group":"A2","arm":"Q1","seed":2718,"source":"clean","needs":["masked","partial"],"after":[]},
+    {"id":"A2-Q2-2718","tier":"core","group":"A2","arm":"Q2","seed":2718,"source":"clean","needs":["masked","partial","maps","probe_ok"],"after":[]},
+    {"id":"A2-Q3-2718","tier":"core","group":"A2","arm":"Q3","seed":2718,"source":"clean","needs":["masked","donor_ok"],"after":["A2-Q0-2718"]},
+    {"id":"glance-layers-2718","tier":"core","group":"glance","arm":"layers","seed":2718,"source":"desk_crop","needs":["masked","package"],"after":[]},
+    {"id":"glance-flat-2718","tier":"core","group":"glance","arm":"flat","seed":2718,"source":"desk_crop","needs":["masked"],"after":[]},
+    {"id":"think-layers-2718","tier":"core","group":"think","arm":"layers","seed":2718,"source":"front_crop","needs":["masked","package"],"after":[]},
+    {"id":"think-flat-2718","tier":"core","group":"think","arm":"flat","seed":2718,"source":"front_crop","needs":["masked"],"after":[]},
+    {"id":"A2-Q0-3141","tier":"core","group":"A2","arm":"Q0","seed":3141,"source":"clean","needs":["vision"],"after":[]},
+    {"id":"A2-Q1-3141","tier":"core","group":"A2","arm":"Q1","seed":3141,"source":"clean","needs":["masked","partial"],"after":[]},
+    {"id":"A2-Q2-3141","tier":"core","group":"A2","arm":"Q2","seed":3141,"source":"clean","needs":["masked","partial","maps","probe_ok"],"after":[]},
+    {"id":"A2-Q3-3141","tier":"core","group":"A2","arm":"Q3","seed":3141,"source":"clean","needs":["masked","donor_ok"],"after":["A2-Q0-3141"]},
+    {"id":"insert-flat-3141","tier":"extension","group":"insert","arm":"flat","seed":3141,"source":"book_scene","needs":["scene"],"after":[]},
+    {"id":"insert-layers-3141","tier":"extension","group":"insert","arm":"layers","seed":3141,"source":"book_scene","needs":["scene","contact","masked"],"after":[]},
+    {"id":"eyes-flat-3141","tier":"extension","group":"eyes","arm":"flat","seed":3141,"source":"sealed_parent","needs":["parent","masked"],"after":[]},
+    {"id":"eyes-layers-3141","tier":"extension","group":"eyes","arm":"layers","seed":3141,"source":"sealed_parent","needs":["parent","package","masked"],"after":[]},
+    {"id":"relief-flat-3141","tier":"extension","group":"relief","arm":"flat","seed":3141,"source":"sealed_parent","needs":["parent","masked"],"after":[]},
+    {"id":"relief-layers-3141","tier":"extension","group":"relief","arm":"layers","seed":3141,"source":"sealed_parent","needs":["parent","package","masked"],"after":[]}
+  ]
+}

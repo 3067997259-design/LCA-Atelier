@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>同一张桌面的十八次绘制</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:20px 24px 14px;background:#f3f0e9;color:#233d39;font:16px/1.5 "Microsoft YaHei",sans-serif;max-width:2400px}
+header{display:flex;align-items:center;gap:20px;flex-wrap:wrap}h1{font:700 28px/1.25 "Songti SC",SimSun,serif;letter-spacing:.05em;margin:0}
+a{color:#145f50;text-underline-offset:3px}small{font:600 13px Consolas,monospace;letter-spacing:.1em}header>a{margin-left:auto}
+main{overflow:auto}#proof{margin:12px 0;display:grid;gap:8px;align-items:center;text-align:center;min-width:1120px}
+#proof b{font-weight:600;padding:5px 0;background:#fffef9;border-top:3px solid #97a69c}
+#proof .native{border-top:3px solid #247268;background:#e2eee6}#proof span{font:600 17px/1.3 Consolas,monospace}
+#proof a,#proof .blank{display:block;position:relative;aspect-ratio:1;background:#e6e2d9}
+#proof img{display:block;width:100%;height:100%;object-fit:contain}#proof a:hover{outline:3px solid #145f50}
+footer{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;color:#52655e}
+@media(max-width:720px){header{gap:8px}header>a{margin-left:0}body{padding:12px}h1{font-size:22px}}
+@media print{body{padding:0}main{overflow:visible}#proof{min-width:0;gap:4px}header>a{display:none}#proof b{font-size:12px}footer{font-size:10px}@page{size:A3 landscape;margin:9mm}}
+</style></head>
+<body><header><small>ATELIER · 02A</small><h1>同一张桌面，六种写法</h1><span id="cap"></span><a href="index.html">逐张核对与标框 ↗</a></header><main><div id="proof"></div></main>
+<footer><span>每行共享随机种子。右框与左框的文本相同，只改变物件框的横坐标。</span><span>MOSS-Image SFT INT8　·　1024 × 1024　·　25 步　·　CFG 2.5</span></footer>
+<script>
+const data=/*PAYLOAD*/;
+const root=document.getElementById("proof")
+const order=Object.keys(data.labels)
+root.style.gridTemplateColumns='60px repeat('+order.length+',minmax(0,1fr))'
+document.getElementById('cap').textContent=Object.keys(data.pics).length+' 张原始首图　·　书与纸签'
+const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n}
+root.append(el('small','种子'))
+for(const key of order){const h=el('b',key+'　'+data.labels[key]);if(['E','R'].includes(key))h.className='native';root.append(h)}
+for(const seed of data.seeds){
+ root.append(el('span',seed))
+ for(const k of order){
+  const t=k+'_'+seed
+  if(!data.pics[t]){const d=el('div','未生成');d.className='blank';root.append(d);continue}
+  const a=el('a'),im=el('img')
+  a.href=im.src=data.pics[t];a.title=im.alt=data.labels[k]+' · '+seed
+  a.append(im);root.append(a)
+ }
+}
+</script></body></html>

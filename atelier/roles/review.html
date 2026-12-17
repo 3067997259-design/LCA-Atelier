@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file: blob:; base-uri 'none'; form-action 'none'">
+<title>晴汐  /  风捎来的信</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f9f5ed;color:#25314b;font:15px/1.7 "Microsoft YaHei UI",sans-serif}main{width:min(1640px,95%);margin:0 auto}header,nav,.tools{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}header{padding:22px 3px 16px;border-bottom:1px solid #d8cdbf}small{color:#537479;letter-spacing:.13em;font:14px Georgia,serif}h1{margin:3px 0 0;font-size:28px;font-weight:600}h1 i{margin-left:1.3em;font:italic 19px Georgia;color:#806044}button,.pill,select{background:#fffaf1;color:inherit;font:inherit;border:1px solid #d5cbbd;border-radius:12px;padding:6px 15px;cursor:pointer}button.on,button:hover,.pill:hover{background:#26314c;color:#fff4dc;border-color:transparent}a{color:#2c656e;text-underline-offset:4px;margin:2px}nav{justify-content:flex-start;padding:14px 0;gap:6px}#frame{min-height:400px;background:#fffcf6;position:relative;display:grid;place-items:center;overflow:hidden;border:1px solid #ddd9ce;border-radius:14px}#frame.dark,.dark{background:#26314c}.visual{height:min(70vh,1040px);max-width:100%;width:100%;display:block;object-fit:contain}#stack{position:absolute;inset:0;pointer-events:none}#choice{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;padding:12px 0}#choice button{font-size:14px}.tools{padding:14px 0}.note{font-size:14px;color:#64564b;margin:0}details{border-top:1px solid #d8cdbf;padding:21px 0}summary{font-weight:bold;cursor:pointer}#versus{display:grid;grid-template-columns:1fr 1fr;text-align:center;gap:10px}#versus img{height:min(64vh,760px);object-fit:contain;width:100%;background:#fff}#versus div{min-width:0}#scores{max-width:660px;margin:auto}#scores label{display:grid;grid-template-columns:85px auto 85px;text-align:center;margin-top:9px}input{max-width:100%;padding:6px}input[type=number]{width:80px}#reveal{white-space:pre-wrap;overflow-wrap:anywhere}#caption{font-size:16px;font-weight:bold;letter-spacing:.08em}footer{margin-bottom:36px;color:#74635a}#file{max-width:100%}[hidden]{display:none!important}
+@media(max-width:700px){h1 i{display:block;margin-left:0}header{padding-top:10px}button,select{font-size:14px;padding:5px 10px}.visual{height:50vh}#frame{min-height:245px}#versus img{height:33vh}#versus{gap:3px}#scores label{grid-template-columns:55px auto 55px;font-size:13px}}
+</style><main>
+<header><div><small>A T E L I E R　 /　 C H A R A C T E R　 S T U D Y　 01</small><h1>晴汐　风捎来的信<i>A Letter on the Wind</i></h1></div>
+<div><a href="sheet.psd">分层总图 PSD</a>　<a href="sheet.kra">Krita 工程</a>　<a href="spec.json">设计记录</a></div></header>
+<nav id="tabs"></nav>
+<div id="frame"><img id="target" class="visual" alt="角色设定"><img id="stack" alt="" class="visual" hidden></div>
+<div id="choice"></div>
+<div class="tools"><span id="caption"></span><label id="mix" hidden>原稿叠加 <input type="range" id="rate" min="0" max="100" value="38"></label>
+<div><button id="bg">切换底色</button> <a class="pill" id="full" target="_blank" rel="noopener">查看原尺寸 ↗</a></div></div>
+<p id="desc" class="note"></p>
+<p>单独编辑　<a href="portrait.kra">原构图 KRA</a>　<a href="portrait.psd">原构图 PSD</a>　<a href="scene.kra">立绘 KRA</a>　<a href="scene.psd">立绘 PSD</a>　<a href="manifest.json">文件校验</a></p>
+<details id="match"><summary>并排评审　·　等另一份作品到齐后使用</summary>
+<p>请先保存双方原件。上方选好画室对应单图，再载入另一份同类 PNG、JPEG 或 WebP。仅在本机内存里预览和计算文件指纹，不上传或写入磁盘。双方按原比例等框随机展示，画内署名和风格可能暴露来源。刷新会清空评分。只比较这一个项目。</p>
+<input type="file" id="file" accept=".png,.jpg,.jpeg,.webp"><p id="tip">尚未载入对照作品，暂无评分。</p>
+<div id="duo" hidden><div id="versus"><div>A<img id="a" alt="甲"></div><div>B<img id="b" alt="乙"></div></div>
+<div id="scores"></div><p><label><input type="checkbox" id="agree"> 该项可比，双方主要内容完整</label>　<label><input type="checkbox" id="stop"> 有身份替换、错肢或严重穿插，先记录问题</label></p>
+<button id="judge">查看本项得分和顺序</button><pre id="reveal"></pre></div>
+</details>
+<footer>画室本地候选　/　暂用名和新增设定都待审。基于用户的第一张草图与后续文字，开发者指定构图和控制线，程序分层绘制。本轮没有对手成品进入画室生成过程。</footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),groups=[
+['设定总图','总图按 5.75 头身构建，色卡来自正面稿。局部结构和配色是本轮提案。',['总图','sheet.png']],
+['原稿校对','原始草图的右侧软件边栏已裁去。滑块将黑线、蓝线叠回同一坐标。',['原稿','clean.png'],['首稿','first.png'],['清稿','line.png'],['平涂','flat.png'],['表现稿','portrait.png'],['校对','registration.png']],
+['四面与细节','发卡位于人物自身右侧。背面长发覆盖衣领，另附背领结构。',['四面联排','views.png'],['正面','front.png'],['右侧','profile.png'],['背面','back.png'],['左侧','left.png'],['背领','seams.png'],['另绘四分之三面','study.png']],
+['表情','只有眼和口附近两个区域允许变化，白色为可变化区。',['联排','faces.png'],...['still','breeze','smile','shy','puff','mist','surprise','wonder'].map((name,i)=>[['发呆','微风','眯眼笑','害羞','鼓气','泛泪','惊讶','星光'][i],'face-'+name+'.png']),['范围','mutable.png']],
+['日常动作','核对手与书本、身体与座面、膝弯与脚底。姿势按二维投影绘制。',['抱书','journal.png'],['坐姿','seated.png'],['拢发','pivot.png']],
+['独立立绘','蓝色缎带顺风扬起。一只纸蝴蝶从她掌心上方飞过。',['氛围版','letter.png'],['透明角色','key.png'],['原色','vector-key.png']]];
+let id=0,url=null,serial=0,current='',side=0,hash='';
+function reset(){serial++;$('duo').hidden=true;$('reveal').textContent='';$('tip').textContent='尚未载入对照作品，暂无评分。';$('file').value='';$('agree').checked=$('stop').checked=false;document.querySelectorAll('#scores input').forEach(x=>x.value='');if(url)URL.revokeObjectURL(url);url=null}
+const make=(label,fn)=>{let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b};
+function choose(i,j=0){
+reset();id=i;let [name,note,...items]=groups[i];let [title,path]=items[j];current=path;
+[...$('tabs').children].forEach((b,k)=>b.classList.toggle('on',i===k));
+$('choice').replaceChildren(...items.map(([t],n)=>{let b=make(t,()=>choose(i,n));b.classList.toggle('on',n===j);return b}));
+$('choice').hidden=items.length<2;$('caption').textContent=name+'　/　'+title;$('desc').textContent=note;$('target').src=$('full').href=path;$('target').alt=title;
+$('mix').hidden=$('stack').hidden=!(id===1&&j>0&&j<5);if(!$('stack').hidden)$('stack').src='clean.png';$('rate').oninput()}
+$('rate').oninput=()=>{$('stack').style.opacity=Number($('rate').value)/100};
+$('bg').onclick=()=>$('frame').classList.toggle('dark');
+groups.forEach(([n],i)=>$('tabs').append(make(n,()=>choose(i))));choose(0);
+const rubric=[['原稿忠实度',30],['结构与接触',20],['身份一致性',20],['神情与感染力',15],['完成度和创意',15]];
+for(let [key,n] of rubric){let row=document.createElement('label');for(let k=0;k<2;k++){let el=document.createElement('input');el.type='number';el.min=0;el.max=n;el.required=true;el.setAttribute('aria-label',(k?'B ':'A ')+key);if(k)row.append(key+' / '+n);row.append(el)}$('scores').append(row)}
+$('file').onchange=async()=>{
+const f=$('file').files[0];reset();if(!f)return;const job=serial;
+try{if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>64000000)throw Error();
+const sha=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());if(serial!==job)return;
+hash=[...new Uint8Array(sha)].map(x=>x.toString(16).padStart(2,'0')).join('');
+url=URL.createObjectURL(f);side=crypto.getRandomValues(new Uint8Array(1))[0]%2;
+$('a').src=side?url:current;$('b').src=side?current:url;
+await Promise.all([$('a').decode(),$('b').decode()]);if(job!==serial)return;
+$('duo').hidden=false;$('tip').textContent='顺序已随机排列。请分别评分。'}
+catch{if(job===serial){reset();$('tip').textContent='无法读取。请使用小于 64 MB 的 PNG、JPEG 或 WebP。'}}};
+$('judge').onclick=()=>{
+const values=[...document.querySelectorAll('#scores input')],r=$('reveal');
+if($('duo').hidden||!$('agree').checked||$('stop').checked||values.some(v=>!v.checkValidity())){r.textContent='仍需复核，未判分。';return}
+let points=[0,0];values.forEach((v,k)=>points[k%2]+=Number(v.value));r.textContent='本项 A / B　'+points.join(' / ')+'　画室为 '+(side?'B':'A')+'。不推断整套胜负。\n对照文件 SHA-256　'+hash};
+$('duo').oninput=()=>{$('reveal').textContent=''};
+</script></html>

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'unsafe-inline'; img-src file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>画室研究簿 · 面相与动作</title>
+<style>
+*{box-sizing:border-box}body{background:#f7f6f1;color:#2b3a39;font:15px/1.65 "Microsoft YaHei UI",sans-serif;margin:0}main{margin:auto;width:min(1190px,95vw);padding:24px 0 38px}
+h1,h2,p,figure{margin:0}h1{font:600 30px/1.5 "SimSun",serif;letter-spacing:.05em}h2{font-size:18px;margin:10px 0 4px}
+header,nav,.bar,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #cecec2;padding:6px 0 14px}small,label{color:#586963;font-weight:500}small{font-size:13px}b{color:#2a6b5f}
+nav{margin:16px 0}button,select,input{font:inherit;padding:7px 12px;border-radius:6px;border:1px solid #c8cfc9;color:inherit;background:#fffefa;max-width:100%;cursor:pointer}button:hover,button[aria-pressed=true]{color:white;background:#256557;border-color:#256557}input{accent-color:#236555;vertical-align:middle;cursor:auto}input[type=range]{padding:0;cursor:pointer}
+.grid,.trio,.four{display:grid;gap:16px;grid-template-columns:1fr 1fr}.trio{grid-template-columns:repeat(3,1fr);gap:12px}.four{grid-template-columns:repeat(4,1fr)}
+.grid>*,.trio>*,.four>*{min-width:0;overflow-wrap:anywhere}figure,.block,.note{border:1px solid #d9dbd1;border-radius:9px;background:#fffefb;overflow:hidden}.block{padding:16px}.note{padding:14px 18px;background:#e7efe8;margin:12px 0}
+figcaption{padding:11px 14px}figcaption span{color:#99644e;font:600 13px Consolas;margin-right:8px}img,canvas{display:block;width:100%;background:white}
+#faces{padding:12px;background:#efede5;border-radius:12px}#faces canvas{aspect-ratio:527/586}a{color:#286657;text-decoration-thickness:1px;text-underline-offset:3px}
+p{margin:6px 0}#shot{height:clamp(320px,42vw,520px);object-fit:contain;background:white}#idea{max-height:530px;object-fit:contain}#bank canvas{max-height:490px;object-fit:contain}#zoom{margin-top:14px}
+.line{border-top:1px solid #deded6;padding:10px 0;overflow-wrap:anywhere}.bar{margin:10px 0}footer{padding-top:16px}code{font:14px/1.6 Consolas;color:#9d5f42}section[hidden],[hidden]{display:none!important}
+@media(max-width:760px){.grid,.trio,.four{grid-template-columns:1fr}main{width:93vw;padding-top:5px}h1{font-size:25px}button,select,input{font-size:14px;padding:6px}#faces{padding:6px}figcaption{font-size:14px}}
+</style>
+<main><header><div><small>LCA　 /　 ATELIER　 02D.1　　　 2026.12.15</small><h1>面相与动作研究簿</h1></div><small>本机研究　·　第二稿前测　·　未采用</small></header>
+<nav id="tabs"><button data-id="face">01　看脸</button><button data-id="trial">02　拢发实验</button><button data-id="bank">03　查参考</button><button data-id="art">04　立绘索引</button></nav>
+<section id="face">
+<div id="faces" class="trio">
+<figure><canvas id="orig" aria-label="上色图局部"></canvas><figcaption><span>01</span>上色参照　·　原始角度</figcaption></figure>
+<figure><canvas id="v1" aria-label="第一稿局部"></canvas><figcaption><span>02</span>第一稿　·　眼口已偏离</figcaption></figure>
+<figure><canvas id="new" aria-label="新曲线试笔"></canvas><figcaption><span>03</span>同角度试笔　·　仅眼口局部</figcaption></figure>
+</div>
+<div class="note"><b>先看第一眼，再看笔画。</b> 比较上睑的松紧、下眼缘留白、虹膜上下的明暗和嘴角。三张只按眼口邻域取景，保留各自比例。试笔仍显规整，脸颊和刘海只画了局部。</div>
+<div class="bar"><a id="anchor">上色原图</a>　<a id="old">第一稿总图</a>　<a id="curve">试笔 SVG</a>　<a id="proof">坐标和来源</a></div>
+<div class="grid" id="turntest" style="margin-top:20px">
+<figure><canvas id="marks" width="527" height="586" aria-label="上睑笔画端点的手工取样"></canvas><figcaption>原图上的四个估计端点。虚线只连接所取笔画的中点。</figcaption></figure>
+<div class="block"><small>透视小实验　 /　 只看一维投影</small><h2>为什么同一张斜脸会画出几种正脸？</h2>
+<p>取两段上眼睑，沿两段中点的连线测量。固定缩放，假设左右等宽，改变头的转角和两侧眼面向外展开的角度。下面三组解都能重现这三项测量。</p>
+<div id="obs" class="note"></div><canvas id="chart" width="780" height="382" aria-label="假设转角与正面眼位间距"></canvas>
+<p>色条表示转正后两段笔画的范围，圆点是中点。间距是中点距离，单位沿用上色图像素。三组只作敏感性演示。</p>
+<small>忽略俯仰、镜头、刘海遮挡和作者夸张。四个端点不等同于解剖眼角。图中没有估计角色的真实转角。下一步先比较转面草图，再定正面。</small>
+</div></div>
+</section>
+<section id="trial" hidden>
+<div class="grid"><figure><img id="shot" alt="Blender 接触与光照示意"><figcaption id="shotname"></figcaption></figure>
+<div class="block"><small>同一套坐标，切换查看</small><div class="bar" id="shots"></div><h2>单手拢发</h2><p id="detail"></p><div id="slots"></div><p id="numbers"></p><div class="note" id="fixed"></div>
+<p>蓝线标记发束，手指按关节连线显示。头部用椭球近似。指尖中点命中预设落点，只说明几何对位。没有解算真实发丝、手掌碰撞、脚底承重和完整衣物。</p>
+<div class="bar"><a id="margin">碰撞记录</a>　<a id="blend">Blender 工程</a>　<a id="report">组合与拒绝记录</a>　<a id="cameras">镜头记录</a></div>
+</div></div>
+<div id="model" class="grid" style="margin-top:16px" hidden><figure><img id="idea" alt="本机 MOSS 文字试验"><figcaption>MOSS-Image　/　单张原始输出</figcaption></figure><div class="block"><small>独立文字试验　·　没有输入角色图、参考库或三维图</small><h2>只观察手、发束与袖口</h2><p>任务是一只手用拇指和食指拢住一缕头发，宽松象牙色衣袖在腕口收褶。分别检查手指接触、发束走向、褶皱起点和光线。局部画法需要重新勾勒才能进入候选。</p><div class="note">本次保留袖口收束处的折线、浅紫灰阴影和细发丝的分组。拇指与食指之间能读出一束发，掌侧其余手指的轮廓仍有歧义。没有采用手部结构或角色造型。</div><a id="log">查看单次执行记录</a></div></div></section>
+<section id="bank" hidden>
+<div class="bar"><select id="mode" aria-label="参考种类"><option value="poses">身体动作</option><option value="hands">三维手势</option><option value="gestures">二维手势</option><option value="cloth">布片实验</option><option value="lights">环境光</option></select>
+<select id="tag" aria-label="动作标签"></select><input type="search" placeholder="动作名或编号，如 walk" id="search" aria-label="动作名或编号"></div>
+<div class="grid"><figure><canvas id="plot" width="820" height="790" aria-label="选中样本投影图"></canvas><figcaption id="source"></figcaption></figure>
+<div class="block"><small id="count"></small><h2 id="name"></h2>
+<div class="bar"><button id="prev">上一个</button><input type="range" id="index" min="0" max="1" value="0" aria-label="样本编号"><button id="next">下一个</button></div>
+<div id="zoom"><label>观察角　<input type="range" id="yaw" min="-180" max="180" value="20">　<output id="deg"></output></label></div>
+<p id="desc" class="note"></p><p id="limits"></p><a id="raw">SQLite 原始索引</a>　<a id="origin">来源与摘要</a></div></div></section>
+<section id="art" hidden><p class="note" id="artcount"></p><div class="grid" id="list"></div></section>
+<footer><small>离线只读　 /　 选中的参考只提供观察依据。此页不会发送数据或触发生图。</small></footer></main>
+<script src="data.js"></script>
+<script>
+const $=s=>document.getElementById(s), text=(id,v)=>$(id).textContent=v, a=(id,path)=>$(id).href=path, base=id=>'../'+id+'/', B=D.trial.baseline;
+function switchTo(id){
+ document.querySelectorAll('section').forEach(e=>e.hidden=e.id!==id);
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));
+}
+$('tabs').onclick=e=>{if(e.target.dataset.id)switchTo(e.target.dataset.id)};switchTo('face');
+function projection(){
+ const p=D.perspective, ctx=$('marks').getContext('2d'),pts=p.marks;
+ ctx.drawImage($('orig'),0,0);ctx.lineCap='round';
+ function segment(c,a,b,color,w){
+ c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke()
+ }
+ for(let j=0;j<4;j+=2){
+ const ink=j?'#ae5240':'#167971';segment(ctx,pts[j],pts[j+1],ink,3);
+ for(let k=j;k<=j+1;k++){
+ ctx.fillStyle=ink;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(...pts[k],6.5,0,Math.PI*2);ctx.fill();ctx.stroke()
+ }}
+ const mid=j=>pts[j].map((v,i)=>(v+pts[j+1][i])/2);
+ ctx.setLineDash([5,5]);segment(ctx,mid(0),mid(2),'#73654a',2);
+ const [l,f,n]=p.observed.map(v=>v.toFixed(1));text('obs','斜视图　中点间距 '+l+' px，远眼和近眼沿基线分别占 '+f+' 和 '+n+' px。');
+ const c=$('chart').getContext('2d');c.font='23px Microsoft YaHei';c.textAlign='center';
+ p.rows.forEach(({yaw,splay,width,spacing},i)=>{
+ const y=82+124*i;c.fillStyle='#344b48';c.fillText('转角 '+yaw+'°　·　眼面外转 '+splay.toFixed(1)+'°　·　正面间距 '+spacing.toFixed(1)+' px',390,y-39);
+ segment(c,[35,y],[745,y],'#dadad0',2);
+ for(const a of [-1,1]){const x=390+a*spacing*.55;segment(c,[x-width*.55,y],[x+width*.55,y],a<0?'#408e83':'#c67b66',13);c.fillStyle='#223832';c.beginPath();c.arc(x,y,10,0,Math.PI*2);c.fill()}
+ })
+}
+async function crop(id,url,box){
+ const im=new Image();im.src=url;await im.decode();
+ let [x,y,r,b]=box||[0,0,im.width,im.height];const c=$(id);c.width=r-x;c.height=b-y;c.getContext('2d').drawImage(im,x,y,r-x,b-y,0,0,r-x,b-y);
+}
+const original='../../data/02d1/source/color.jpg',G=base(D.gaze),F=base(D.first),P=base(D.proxy),L=base(D.library);
+Promise.all([crop('orig',original,D.face.crop),crop('v1',F+'portrait.png',D.face.other_crop),crop('new',G+'pencil.png')]).then(()=>{projection();document.body.dataset.ready='yes'});
+a('anchor',original);a('old',F+'overview.jpg');a('curve',G+'pencil.svg');a('proof',G+'trial.json');
+a('margin',P+'contact.json');const C=D.contact;text('fixed','原路线穿过无名指和前臂。固定身体与指尖，测试 '+C.attempts+' 条发束路线，'+C.feasible+' 条满足局部间隙要求。选中路线绕夹持轴转 '+C.angle+'°，发梢横移 '+C.tail[0]+' 个示意单位。这里的距离沿用画稿尺度。');
+a('blend',P+'geometry.blend');a('cameras',P+'cameras.json');a('report',base(D.transfer)+'trial.json');a('raw',L+'references.sqlite');a('origin',L+'inventory.json');
+if(D.paint){$('model').hidden=false;$('idea').src=D.paint;a('log',D.paint.split('/output/')[0]+'/summary.json')}
+for(const [key,label] of Object.entries({three:'斜侧',pinch:'指尖',...(D.previous?{before:'修正前'}:{}),front:'正面',profile:'侧面',whole:'全身',warm:'换光'})){
+ const b=document.createElement('button');b.textContent=label;b.id='shot-'+key;$('shots').append(b);
+ b.onclick=()=>{for(const i of $('shots').children)i.setAttribute('aria-pressed',String(i===b));$('shot').src=key==='before'?base(D.previous)+'pinch.png':P+key+'.png';text('shotname',label+'　/　'+(key==='warm'?D.trial.warm:B).light.file)}
+}
+$('shot-three').click();text('detail',B.source+'　'+B.action);
+for(const row of ['A　动作　CMU 肩肘与躯干','B　手势　MRTK '+B.hand_kind+'　·　指尖相距 '+B.gap.toFixed(2)+' mm','C　布片　'+B.cloth+'　·　仅作下垂引导','D　灯光　'+B.light.file+'  ↔  '+D.trial.warm.light.file]){
+ const line=document.createElement('div');line.className='line';line.textContent=row;$('slots').append(line)
+}
+text('numbers','手腕移动 '+B.checks.wrist_delta.toFixed(1)+' mm，肘部移动 '+B.checks.elbow_delta.toFixed(1)+' mm。缩放和目标点均为本次手动选定。');
+const mode=$('mode'),cursor=$('index'),yaw=$('yaw'),tag=$('tag'),search=$('search'),ctx=$('plot').getContext('2d');
+const tags={hair:'整理头发',chin:'托腮',seat:'坐姿',cup:'饮水',stride:'步行',reach:'伸手',lift:'搬物',wave:'挥手',desk:'桌边',feeling:'情绪',steps:'攀登',kitchen:'料理',music:'乐器',clean:'清扫',plant:'植物',wear:'穿衣',turn:'转向',other:'其他'};
+let rows=[];
+function filter(){
+ let m=mode.value;rows=D[m];const word=search.value.trim().toLowerCase();
+ if(m==='poses')rows=rows.filter(([i,n,t])=>(!tag.value||t.split(' ').includes(tag.value))&&(i+' '+n+' '+t).toLowerCase().includes(word));
+ if(m==='gestures')rows=rows.filter(([i,k])=>!tag.value||k===tag.value);
+ cursor.max=Math.max(0,rows.length-1);cursor.value=0;
+ for(const x of [cursor,$('prev'),$('next')])x.disabled=rows.length<=1;
+ draw()
+}
+function prepare(){
+ let m=mode.value;
+ tag.replaceChildren(new Option('全部',''));tag.hidden=!['poses','gestures'].includes(m);
+ search.value='';search.hidden=m!=='poses';$('zoom').hidden=['gestures','lights'].includes(m);
+ let set=m==='poses'?tags:{open:'张开',close:'闭合',pointer:'指向',ok:'OK'};
+ for(const k of Object.keys(set))tag.append(new Option(set[k],k));
+ if(m==='poses')tag.value='hair';filter()
+}
+mode.onchange=prepare;tag.onchange=filter;search.oninput=filter;
+$('prev').onclick=()=>{cursor.value=(+cursor.value-1+rows.length)%rows.length;draw()};
+$('next').onclick=()=>{cursor.value=(+cursor.value+1)%rows.length;draw()};
+cursor.oninput=yaw.oninput=draw;
+function line(a,b,ink='#5d7772',w=5){
+ ctx.strokeStyle=ink;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()
+}
+function dot(p,r,ink='#1e6159'){
+ ctx.fillStyle=ink;ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fill()
+}
+function draw(){
+ const angle=yaw.value*Math.PI/180,m=mode.value,n=+cursor.value;
+ ctx.clearRect(0,0,820,790);text('deg',yaw.value+'°');
+ text('count','当前筛选　'+(rows.length?n+1:0)+' / '+rows.length+'　　库内共 '+D[m].length);
+ for(const key of ['name','source','desc','limits'])text(key,'');
+ if(!rows.length){text('name','没有匹配样本');text('desc','可以切换标签，或清空关键词。');return}
+ const row=rows[n];let pts=[],edges=[],title=row[0],desc,lim,src;
+ if(m==='poses'){
+  pts=row[3];desc=row[1];src=row[0]+'　·　'+row[2].split(' ').map(t=>tags[t]||t).join(' / ');
+  lim='CMU 动捕重定向。赤褐为角色右侧，青绿为左侧。根节点已居中，移除了整体朝向。标签来自动作片段，具体帧可能处于动作之前或之后。';
+  D.parents.forEach((p,i)=>{if(i)edges.push([p,i])})
+ }else if(m==='hands'||m==='gestures'){
+  let flat=m==='gestures';pts=flat?row[2].map(([x,y])=>[x,-y,0]):row[2];
+  for(const start of (flat?[1,5,9,13,17]:[2,6,11,16,21])){
+   let len=flat||start===2?4:5;edges.push([0,start]);for(let k=1;k<len;k++)edges.push([start+k-1,start+k])
+  }
+  if(!flat)edges.push([0,1]);
+  title=flat?row[1]+'　#'+row[0]:row[0];
+  src=flat?'二维归一化关键点　/　kinivi':'三维关节示意　/　Microsoft MRTK';
+  desc=flat?'21 点，图像坐标。只比较手势轮廓。':'26 点，两指尖原始间距 '+row[1]+' mm。模型试验另按比例缩小。';
+  lim=flat?'没有深度、指尖压力或物体表面数据。样本有大量同类手势。':'模拟姿势，未解算关节与道具碰撞。';
+ }else if(m==='cloth'){
+  const w=row[2][0].length;pts=row[2].flat().map(([x,y,z])=>[x,z,y]);pts.forEach((p,i)=>{if(i%w)edges.push([i-1,i]);if(i>=w)edges.push([i-w,i])});
+  src='Blender 布片　/　固定双边';desc='相对两端连线最大下垂 '+row[1]+' mm。';
+  lim='起始网格有预设弧度，只观察曲线。在手臂上使用时还需衣片、缝线和碰撞体。'
+ }else{
+  const [name,az,el,s,r,g,b]=row;
+  const ink='rgb('+[r,g,b].map(x=>Math.round(218*Math.pow(x,1/2.2))).join(',')+')';
+  for(let t=0;t<12;t++){let x=t*Math.PI/6;line([410,395],[410+275*Math.sin(x),395-275*Math.cos(x)],'#dcded8',3)}
+  const x=az*Math.PI/180;ctx.fillStyle=ink;ctx.beginPath();ctx.moveTo(410,395);ctx.arc(410,395,270,x-Math.PI/2-Math.PI/12,x-Math.PI/2+Math.PI/12);ctx.fill();
+  dot([410,395],16);src='Poly Haven　/　环境贴图方位，图上方为 0°';desc='最亮扇区中心 '+az+'°，加权仰角 '+el+'°，占总能量 '+(s*100).toFixed(1)+'%。';
+  lim='按球面面积加权，扇区颜色是相对色示意。角色朝向和最终阴影需要单独检查。'
+ }
+ text('name',title);text('source',src);text('desc',desc);text('limits',lim);
+ if(!pts.length)return;
+ const view=pts.map(([x,y,z])=>[x*Math.cos(angle)+z*Math.sin(angle),-y]);
+ const mid=[],span=[];for(let i=0;i<2;i++){let vals=view.map(p=>p[i]),lo=Math.min(...vals),hi=Math.max(...vals);span.push(hi-lo);mid.push((hi+lo)*.5)}
+ const scale=Math.min(680/Math.max(span[0],.0001),660/Math.max(span[1],.0001));
+ const xy=view.map(([x,y])=>[410+scale*(x-mid[0]),395+scale*(y-mid[1])]);
+ const mesh=m==='cloth';
+ for(const [i,j] of edges)line(xy[i],xy[j],m==='poses'&&(j>=11&&j<=14||j>=19)?'#bd7258':'#44877a',mesh?2.3:9);
+ xy.forEach((p,i)=>dot(p,mesh?2.5:i===6&&m==='poses'?28:8, m==='poses'&&(i>=11&&i<=14||i>=19)?'#8e4934':'#225951'))
+}
+prepare();
+text('artcount',D.counts.drawing+' 个图像变体，合并成 '+D.groups.length+' 组。按动作线索检索，来自同一立绘的不同衣装和表情会重复。每组仅展示说明与一个文件定位，原始压缩包和署名随本地目录保存。');
+for(const [file,group,features,num,credit,terms,member] of D.groups){
+ const box=document.createElement('div');box.className='block';
+ for(const [el,value] of [['small',credit+'　·　'+terms],['h2',features],['p',group+'　× '+num],['code',file+'　/　'+member]]){
+ const t=document.createElement(el);t.textContent=value;box.append(t)}
+ $('list').append(box)
+}
+</script></html>

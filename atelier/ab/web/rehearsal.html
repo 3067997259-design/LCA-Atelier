@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>晴汐 · 翻到下一页</title>
+<style><!--STYLE--></style>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="over">ATELIER　/　练习簿　 02</div>
+      <h1>晴汐 · 翻到下一页</h1></div>
+    <p>本机表情试演　 <span>1024 × 1024</span><br>九张修订稿　每张可重组四十种搭配</p>
+  </header>
+  <section aria-label="表情试演" class="stage">
+    <article>
+      <div class="strip">
+        <div class="set" id="compare" aria-label="切换对照">
+          <button data-view="cast" aria-pressed="true">当前试演</button>
+          <button data-view="still" aria-pressed="false">修订后底稿</button>
+          <button data-view="before" aria-pressed="false">修订前底稿</button>
+        </div>
+        <button id="zoom" aria-pressed="false" title="切换特写与全图">看脸</button>
+      </div>
+      <div id="viewport" aria-busy="true"><canvas id="show" width="1024" height="1024" role="img" aria-label="所选晴汐画像"></canvas></div>
+      <div class="under">
+        <div><b id="key"></b> <span id="label"></span></div>
+        <button id="download" disabled>保存整张 PNG ↓</button>
+      </div>
+      <p id="error" role="alert" hidden></p>
+    </article>
+    <aside>
+      <div class="line">
+        <div><small>01　试一段戏</small><h2 id="cue">听着</h2></div>
+        <button id="reset">恢复底稿</button>
+      </div>
+      <div id="steps" aria-label="动作预设" class="stepGrid"></div>
+      <div class="next">
+        <button id="back" title="上一格，左方向键">← 上一格</button>
+        <span id="position" aria-live="polite"></span>
+        <button id="forth" title="下一格，右方向键">下一格 →</button>
+      </div>
+      <div class="manual">
+        <small>02　保留嘴型，换眼神</small>
+        <div class="eyeGrid" aria-label="眼神和眼周" id="eyes"></div>
+        <small>03　保留眼神，换嘴型</small>
+        <div id="lips" aria-label="嘴型"></div>
+        <p id="message" aria-live="polite"></p>
+      </div>
+    </aside>
+  </section>
+  <section class="options" aria-label="可选底稿">
+    <div class="rail">
+      <h2>换一张底稿，接着演</h2>
+      <div class="set">
+        <button id="sample">看修订示例</button>
+        <button id="formal">看正式试验选稿</button>
+      </div>
+    </div>
+    <div id="heads" aria-label="九张修订后的底稿"></div>
+    <details>
+      <summary>怎么看这次练习</summary>
+      <p>默认打开 <b>AH09</b>，它的头肩最完整，原来的倾斜和发卡都经过修补。<b>AH03</b> 是正式试验里选出的正脸草稿。此处都已接受了一轮关于脸型、眼距和闭眼的反馈。其余底稿也按同一办法处理，原有的截顶、发量和配色问题仍可能存在。</p>
+      <p>“修订前底稿”是本轮调整眼距、两颊和下颌之前的母稿，已有前序扶正和发卡修复。切到“修订后底稿”可单看改脸。再切回“当前试演”看表情，或直接点预设。对照不清空选择。</p>
+      <p>12 个预设由 8 组眼神与眼周变化、5 种嘴型搭配而成。其余组合可自由尝试，个别嘴型与眼神的情绪可能对不上。每次都从同一张底稿重新叠加，四十种组合没有逐一通过表演评审。眼神方向以画面为准。</p>
+      <p>按 ← → 切换预设，按住 P 看修订前，松开还原。点击“保存整张 PNG”下载当前显示的阶段，特写时也保存全图。工程原件另存于完整复盘。本页内嵌由分层工程导出的像素，断网可用。</p>
+    </details>
+  </section>
+  <footer>ATELIER　 /　 离线工作稿　 · 　2026.12.15</footer>
+</main>
+<noscript>请在允许本地脚本的浏览器打开本文件。</noscript>
+<script type="application/json" id="materials"><!--PAYLOAD--></script>
+<script><!--MAIN--></script>
+</body>
+</html>

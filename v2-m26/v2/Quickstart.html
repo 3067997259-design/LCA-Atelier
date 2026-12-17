@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>第一张画 · Atelier M2.4 操作卡</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#242a2c;--muted:#5e6869;--hair:#dcded6;--accent:#b24925;--teal:#116356;--paper:#faf9f4}
+body{background:var(--paper);color:var(--ink);font:16px/1.72 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;margin:0}
+main,header,footer{max-width:1430px;margin:auto;padding:0 5vw}header{padding-top:30px;display:flex;flex-wrap:wrap;align-items:center;gap:1em}header span{font-size:13px;color:var(--teal);padding:3px 12px;border:1px solid #accac1;border-radius:20px}
+strong{font-weight:650}header b{font:bold 25px/1.15 Georgia,serif}
+header em{font:normal 12px/1.2 Consolas,monospace;letter-spacing:1.4px;color:var(--muted)}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(30px,3vw,47px);margin:32px 0 7px;line-height:1.3;letter-spacing:-.025em}
+p{margin-bottom:.55em}code{font: .94em/1.6 Consolas,monospace;overflow-wrap:anywhere;color:#733c22}a{color:var(--teal);text-underline-offset:.24em}
+nav{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--hair);margin:24px 0}button{color:inherit;font:inherit;cursor:pointer;background:none;border:0;text-align:left;padding:0}nav button{padding:11px 16px;border-radius:8px 8px 0 0;font-weight:bold;color:var(--muted)}
+nav [aria-pressed=true]{background:var(--ink);color:white}button:focus-visible,a:focus-visible{outline:3px solid #dd724d;outline-offset:2px}
+.layout{display:grid;grid-template-columns:minmax(340px,40%) minmax(0,1fr);gap:3.4vw;align-items:start}
+.stage{display:grid;gap:10px}details{border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:#fff}summary{cursor:pointer;list-style:none;display:flex;gap:12px;font-weight:650;align-items:center;padding:13px 17px;line-height:1.45}
+summary::-webkit-details-marker{display:none}summary:after{margin-left:auto;content:'+';color:var(--muted)}details[open] summary:after{content:'−'}
+summary i{font:14px/1 Consolas,monospace;color:var(--muted)}summary:hover{background:#eff3ef}
+details[open]{border-color:#87b4ad}details[open] summary{color:var(--teal);background:#eaf5f1}details div{padding:14px 18px 12px;font-size:15px}
+details.call summary{color:var(--accent);background:#fff1e6}.call[open]{border-color:#cd7957}
+.sample{padding:11px 16px;background:#f7f4ee;border-radius:6px;border-left:3px solid #be754e}
+figure{position:sticky;top:20px;min-width:0}figure>button{background:#25292d;display:block;width:100%;border-radius:13px;overflow:hidden;cursor:zoom-in}figure img{display:block;width:100%;max-height:63vh;object-fit:contain}
+figcaption,footer,header small{color:var(--muted);font-size:14px}figcaption{display:flex;justify-content:space-between;gap:10px;margin:10px 0 16px}
+aside{background:#203b39;color:#f6fcfb;padding:18px 22px;border-radius:11px;font-size:14px}
+aside strong{display:block;color:#ade6db;font-size:16px;margin-bottom:6px}
+footer{display:flex;gap:16px;flex-wrap:wrap;padding-top:38px;padding-bottom:32px}
+dialog{background:#181b20;border:none;border-radius:10px;padding:0;max-width:96vw;color:white}
+dialog button{display:block;position:absolute;right:15px;top:15px;background:white;color:var(--ink);padding:6px 14px;border-radius:26px;box-shadow:0 0 0 1px #bbb}
+dialog img{max-width:94vw;max-height:92vh;display:block;cursor:zoom-out}dialog::backdrop{background:#151b20cc}
+[hidden]{display:none!important}
+@media(max-width:880px){.layout{grid-template-columns:minmax(0,1fr)}figure{position:static}.stage{gap:6px}h1{margin-top:20px}figcaption{display:block}nav{margin:15px 0}nav button{padding:8px;font-size:14px}summary{padding:11px 14px}header{gap:8px;padding-top:18px}}
+</style></head>
+<body>
+<header><b>Atelier</b><em>画室 / M2.4</em><span>离线操作卡 · 本页不能下单</span></header>
+<main>
+<h1>从一句话到第一张图</h1>
+<p>在 <code>D:\LCA-Atelier\v2-m24\v2</code> 双击 <strong>Start-Atelier.cmd</strong>。用下方步骤对照打开的画室操作。</p>
+<nav aria-label="选择操作卡"><button aria-pressed="true" data-tab="first">A　我的第一张 Nano Banana</button><button aria-pressed="false" data-tab="edit">B　换模型与编排</button></nav>
+<div class="layout">
+<section id="first" class="stage" aria-label="卡 A">
+<details open data-img="manager" data-label="新库的正式配置页">
+<summary><i>01</i>确认打开的是新版</summary><div>
+<p>浏览器标题有 M2.4，地址以 <code>http://127.0.0.1:</code> 开头，首选端口为 18940，冲突时会更换。打开「模型管理」，应显示「生产配置 · 无自动连接」。看到「隔离测试」或旧端口 18740、18840 时先退出该页。</p>
+<p>初始图书馆卡片可以免费试跑，不需要模型。</p></div></details>
+<details data-img="connection" data-label="实际预填的官方基址 · 空白正式表单">
+<summary><i>02</i>在本机填 Google Key</summary><div>
+<p>点「连接」中的「Google Gemini 原生」。核对官方基址 <code>https://generativelanguage.googleapis.com/v1beta</code>。本机 ID 可保留自动值。</p>
+<p>只在画室的「API Key」密码框里填 Key，点「保存连接」。只显示配置状态。<strong>跳过读取目录</strong>，那会另发联网请求。</p></div></details>
+<details data-img="model" data-label="选择内置图像模型">
+<summary><i>03</i>选择 Nano Banana 2</summary><div>
+<p>「模型」→「从内置选择」，选刚建的连接。核对能力为「文字生成图像」，精确型号 <code>gemini-3.1-flash-image</code>。「保存模型」。</p>
+<p>也可<a href="guide/manual.png">手填模型</a>。保留自动的本机 ID，精确 ID 填在「供应商模型 ID」，勾选允许的 3:4、1K。旧款 2.5 只能省略分辨率。</p></div></details>
+<details data-img="preset" data-label="把模型、3:4 与 1K 存成预设">
+<summary><i>04</i>制作「纸舟」预设</summary><div>
+<p>「预设」→「添加预设」。起名「纸舟」，在「绑定模型」选刚才的图像模型。选择比例 3:4 和分辨率 1K，固定前缀留空。点「保存预设」→「完成」。</p></div></details>
+<details data-img="canvas" data-label="从空白拖出三节点 · 也可用第一张模型图模板">
+<summary><i>05</i>请求 → 图像生成 → 交付 PNG</summary><div>
+<p>点左上工作流名 →「新建工作流」→「空白画布」→「创建并打开」。每次点左侧 ＋ 拖入一个节点，从前一个的右侧圆点连到下一个的左侧圆点。也可复制「第一张模型图」。</p>
+<p>打开<a href="guide/fields.png">图像生成参数</a>，选择「纸舟」。两项跟随预设。不要加改写、上下文、参考图或 Skill。点「应用参数」「保存」。</p></div></details>
+<details data-img="fields" data-label="只需选预设 · 在下方输入自己的句子">
+<summary><i>06</i>预演和取消，仍为零外发</summary><div>
+<p>底部输入一句没有隐私的描述，点「预演」。</p>
+<p class="sample">浅蓝色纸舟漂在清晨的水面，橘色的太阳刚刚升起。</p>
+<p>逐字核对正文。应只列 <strong>1 次文字生成图像</strong>，无参考图、目录、改写与其他请求。官方地址结尾是 <code>/models/gemini-3.1-flash-image:generateContent</code>。点右上角 × 关闭。试跑窗口也可取消。重开时记得重新输入尚未试跑的句子。</p></div></details>
+<details class="call" data-img="consent" data-label="合成收件示例 · 日用时须核对 Google 官方主机">
+<summary><i>07</i>由你亲自决定是否发送这一次</summary><div>
+<p>点「试跑」，复核收件方和正文。向下滚动。愿意承担实际输出张数、金额未知的风险时，才勾选同意并点一次 <strong>「仅本次试跑」</strong>。这会提交一次可能收费的请求。</p>
+<p>目标是一张合格图片。不要为首图发布、刷新目录、重复试跑或另开客户端下单。</p></div></details>
+<details data-img="receipt" data-label="在「运行记录」中查看用量与原件">
+<summary><i>08</i>领取原件，停用并重开</summary><div>
+<p>记下试跑号。进「运行记录」看进度，点图可放大。「下载原图」取交付 PNG。「外部动作」→「供应商原件」取原始文件。「请求、用量与回执」可查追踪号和供方报告的型号。</p>
+<p>「模型管理」→「连接」→「停用」→「确认停用」。双击同一目录的 <code>Stop-Atelier.cmd</code>，用 <code>Diagnose.cmd</code> 核对。次日重新启动，按原号领取不会重画。</p></div></details>
+</section>
+<section id="edit" class="stage" aria-label="卡 B" hidden>
+<details open data-img="switch" data-label="更换预设前核对差异 · 可无损取消">
+<summary><i>01</i>导入画布或换模型</summary><div>
+<p>旧版从左上文件夹导出当前画布。新版选文件 →「检查文件」→「创建并打开」。只导入工作流，逐项重绑预设、素材、许可。旧数据留在原版。</p>
+<p>在图像节点换预设，读完差异再取消或确认。Google 比例、分辨率不换算为 OpenAI 尺寸、质量。检查后应用并保存。改址或改协议须重绑密钥并确认模型收件方。</p></div></details>
+<details data-img="references" data-label="参考图编辑需单独的模型用途及预设">
+<summary><i>02</i>带上已授权的参考版本</summary><div>
+<p>在素材库导入可外发的图，指定用途和接收连接。选择「参考图编辑」预设，把「版本参考图」插在文字与绘图之间。按顺序选版本。2K 编辑明确指定画幅或接上游。预演检查顺序、用途和实际接收方。批准后将把规范 PNG 发给图像服务。</p></div></details>
+<details data-img="layout" data-label="两条数据线 · 提示词与画幅">
+<summary><i>03</i>让改写模型提供画幅</summary><div>
+<p>另建文字模型预设。新建「上游选择画幅」，给「LLM 改写」与「图像生成」分别选预设。改写勾选「读取下游绘图能力」，画幅选「读取上游画幅」，分辨率锁定 1K。上游能读选项，不会读到下游地址或密钥。</p>
+<p>整链每次通常发两笔。想先审稿，点「运行到这里」，只确认文字。审阅后<a href="guide/fixed.png">「固定这份输出」</a>并保存。沿用原输入再预演，剩一次绘图才确认。未经固定，再跑会再发文字。</p></div></details>
+<details data-img="schema" data-label="端口 ID 与输出字段名称可分别编辑">
+<summary><i>04</i>编辑结构与字段</summary><div>
+<p>从文件夹导入 <code>examples\nano-custom.json</code>。改写节点选「自定义结构」→「编辑字段」。可改名称、类型、必填与枚举。ID 关联连线，改名前保留 ID。失效连接请在对应端口明确断开，再「应用结构」。可撤销。</p>
+<p>可把文字、布尔、数值、枚举送入「结构细节」。画幅只接合法必填枚举。上游返回越界或多余字段时绘图不发，文字仍可能计费。</p></div></details>
+<details data-img="skill" data-label="分开发给文字端或绘图端 · 以预演为准">
+<summary><i>05</i>选用、撤下或回滚 Skill</summary><div>
+<p>「模型管理」→「写作提示」→「添加 Skill」。保存纯文字。推荐项不会自动发送。在改写或图像节点的「写作提示 · Skill」选择，预演核对接收方。选「不附加」可移除。</p>
+<p>「修订历史」可复制或回滚。停用与更新会让旧授权失效。新批准的试跑会新增请求。</p></div></details>
+<details class="call" data-img="publish" data-label="另授公共新单额度 · 首图不需要">
+<summary><i>06</i>单独授权异步新单</summary><div>
+<p>只在想开放调用时，从成功试跑「回到此草稿」→「发布」。核对原试跑。单步图可限制为累计 1 次、并行 1 单、有效 1 小时。发布本身不重画， <strong>新单会消耗额度</strong>。</p>
+<p>授权后才可在画室目录用 PowerShell 提交新单，例如 <code>.\Render.cmd '纸舟' --key boat-once-01 --submit-only --json</code>。幂等键不能填模型密钥。凭公共运行号用 <code>--status 运行号</code> 查单或 <code>--id 运行号</code> 领取。</p></div></details>
+<details data-img="revoke" data-label="撤销后仍可按原号领取旧图">
+<summary><i>07</i>撤回授权，切回免费版本</summary><div>
+<p>「模型管理」→「用量与授权」→「撤销授权」。在「版本」里选已知免费版本并「确认切换」。新库免费版为 V1。撤权、回滚与复领不重新出图，回滚也不补额度。</p></div></details>
+</section>
+<figure>
+<button id="zoom" aria-label="放大当前截图"><img src="guide/manager.png" id="picture" alt="正式配置的空白工作区"></button>
+<figcaption><span id="caption">新库的正式配置页</span><span>点击图片放大</span></figcaption>
+<aside><strong>先查原单，避免重复收费</strong>无图或超时时，按运行号核对原单与供应商账单。停用连接并撤销开放的新单授权才能阻止后续调用。关网页不会停止服务，已发出的请求仍可能收费。<br>所有截图来自本机临时库。正式配置仅展示空白表单，其余为合成测试，请勿复制回环测试地址。</aside>
+</figure>
+</div>
+<footer><a href="README.md">文字版两张卡</a><a href="CANVAS.md">画布与端口</a><a href="CLI.md">命令行</a><a href="CLIENT.md">独立调用</a><a href="BACKUP.md">备份恢复</a><a href="PROTOCOL.md">协议限制</a></footer>
+</main>
+<dialog id="viewer" aria-label="查看大图"><button aria-label="关闭大图">关闭 ×</button><img alt="放大的界面示例"></dialog>
+<script>
+const byId=id=>document.getElementById(id);
+const viewer=byId('viewer'),mainImage=byId('picture'),tabs=[...document.querySelectorAll('nav button')];
+function show(row){
+  for(const other of row.parentNode.querySelectorAll('details'))if(other!==row)other.open=false;
+  mainImage.src='guide/'+row.dataset.img+'.png';
+  mainImage.alt=byId('caption').textContent=row.dataset.label;
+}
+for(const row of document.querySelectorAll('.stage details'))row.addEventListener('toggle',()=>{if(row.open&&!row.parentNode.hidden)show(row)});
+for(const tab of tabs)tab.onclick=()=>{
+  for(const x of tabs){byId(x.dataset.tab).hidden=x!==tab;x.setAttribute('aria-pressed',String(x===tab))}
+  const section=byId(tab.dataset.tab),row=section.querySelector('[open]')||section.querySelector('details');
+  row.open=true;show(row);
+};
+byId('zoom').onclick=()=>{viewer.querySelector('img').src=mainImage.src;viewer.showModal()};
+viewer.onclick=()=>viewer.close();
+</script>
+</body></html>

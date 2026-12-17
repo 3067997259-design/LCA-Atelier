@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob: file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>一杯茶 · ATELIER 02C</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ed;color:#233a38;font:15px/1.68 "Microsoft YaHei UI",system-ui,sans-serif}main,header,footer{width:min(1280px,94vw);margin:auto}header,footer,.spread,.group,nav,.field{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}header{padding:20px 0 16px;border-bottom:1px solid #ced1c7}h1,h2,p{margin:0}h1,h2{font-family:"Songti SC",SimSun,serif;font-weight:500;letter-spacing:.035em}h1{font-size:clamp(25px,3vw,39px)}h2{font-size:21px}small,.mono,output{font:12px/1.55 Consolas,monospace;letter-spacing:.035em}small{color:#6c716d}b{font-weight:600}
+button,.button,select{font:inherit;cursor:pointer;background:#fffffa;color:#275451;border:1px solid #c4cfc7;border-radius:6px;padding:6px 11px;text-decoration:none}button:hover,.button:hover{border-color:#137466}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true],.cta{color:white;background:#166457;border-color:#166457}button:focus-visible,.button:focus-visible{outline:3px solid #cc814a}a{color:#175f53}nav{justify-content:start;gap:5px}main{padding:18px 0;display:grid;grid-template-columns:minmax(0,1fr) 366px;gap:22px}.view,.inspector{min-width:0}figure{margin:12px 0;background:#e7e3d9;padding:11px;border-radius:8px;border:1px solid #dcd8cf}canvas{display:block;width:100%;max-height:71vh;object-fit:contain;touch-action:none;cursor:grab;outline:none}canvas:active{cursor:grabbing}figcaption{font-size:13px;color:#54655f}
+section{padding:15px 18px;margin-bottom:12px;background:#fffdf7;border:1px solid #e2dfd5;border-radius:9px}.field{display:grid;grid-template-columns:68px 1fr 68px;gap:12px;margin-top:12px}output{font-size:14px;text-align:right;color:#0e6352}input[type=range]{width:100%;accent-color:#147064;margin:0}#facts{font-variant-numeric:tabular-nums}.group{justify-content:start}.pattern{border-left:3px solid #ab7250;padding-left:12px;font-size:13px;margin:12px 0;color:#605848}
+#notice{color:#923d25;font-size:13px;overflow-wrap:anywhere}#facts p{display:flex;justify-content:space-between;gap:15px;margin:4px 0;font-size:14px}#facts span{color:#186654}footer{padding:13px 0 25px;border-top:1px solid #ded9cd}.chip{display:inline-block;width:9px;height:9px;border-radius:12px;background:#18816e;margin-right:6px}#legend{font-size:13px}.badge{font:12px Consolas,monospace;color:#926341;letter-spacing:.13em}#hint{color:#925632;font-size:13px}
+@media(max-width:850px){main{grid-template-columns:1fr;gap:12px}canvas{max-height:none}.field{grid-template-columns:65px minmax(0,1fr) 62px}section{padding:14px}button,.button{padding:7px;font-size:14px}figure{padding:5px}}
+</style>
+<header><div><div class="badge">ATELIER　/　02C　　STUDY 02</div><h1>杯中的银勺</h1></div><div class="group"><button id="reset">恢复默认</button><button id="mirror">左右镜像</button><button id="save" class="cta">保存场景</button></div></header>
+<main><article class="view">
+<nav id="modes" aria-label="观察模式"></nav>
+<figure><canvas id="board" width="768" height="768" tabindex="0" aria-label="拖动画布环绕观察或用方向键调整"></canvas></figure>
+<div class="spread"><figcaption id="legend"></figcaption><small id="triangles"></small></div>
+<div class="pattern">拖动画布改变观察角度。切到「遮挡」可看见茶面下的勺头，切回「分区」检查可见像素。下载的 OBJ 是毫米制预览网格。</div>
+</article>
+<aside class="inspector"><section><div class="spread"><h2>镜头</h2><small>01 / CAMERA</small></div><div id="cam"></div></section>
+<section><div class="spread"><h2>器物与水位</h2><small>02 / OBJECTS</small></div><div id="parts"></div><div class="group" style="margin-top:15px"><button id="empty">倒空茶水</button><button id="face">朝向镜头</button><button id="side">只换杯柄</button></div></section>
+<section><div class="spread"><h2>几何检查</h2><small>03 / CONTACT</small></div><div id="facts"></div><div id="hint" role="status"></div></section>
+<section><div class="group"><button id="load">载入场景</button><button id="obj">网格 OBJ</button><button id="png">当前视图 PNG</button></div><input type="file" id="open" accept=".json" hidden>
+<div id="notice" role="alert"></div><p style="font-size:13px;margin:10px 0 0">本页可离线起稿，仅导出文件。载入仅接受本页支持的场景参数。由本机几何工具重新求交后，再用于正式控制图。</p></section>
+</aside></main><footer><span><span class="chip"></span>本地运行 · 不调用绘画模型</span><small>角度为度　/　尺寸为毫米　/　透视投影</small></footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), canvas=$("board"), ctx=canvas.getContext("2d"), n=canvas.width;
+const original=__SCENE__, names=__LABELS__, palette=__PALETTE__;
+const fields={azimuth:["方位角",-55,55,1,"°"],elevation:["俯角",20,69,1,"°"],focal:["焦距",1080,2050,10," px"],level:["茶面",48,82,1," mm"],handle:["杯柄宽",20,43,1," mm"],spoon_yaw:["勺子方向",-65,75,1,"°"],spoon_tip:["勺子顶端",112,152,1," mm"]};
+const modes=[["lit","光照","预览网格 · 细部以导出后解析渲染为准"],["id","分区","青绿为陶瓷，紫色为勺子，红色为茶水。"],["z","深度","越近越亮 · 归一化逆深度"],["normal","法线","X 向右，Y 向上，Z 指向镜头"],["hidden","遮挡","黄色可见，橙红色被遮挡。只在本模式显示隐藏段。"]];
+let s={...original},view="lit",mesh=[],scheduled=false,lastLevel=s.level;
+const add=(a,b)=>a.map((x,i)=>x+b[i]),mul=(a,v)=>a.map(x=>x*v),sub=(a,b)=>add(a,mul(b,-1));
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],unit=a=>mul(a,1/Math.max(1e-12,Math.hypot(...a))),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const rad=a=>Math.PI*a/180, polar=(a,l)=>[Math.cos(a)*l,Math.sin(a)*l],up=[0,0,1];
+function tri(a,b,c,k){mesh.push([a,b,c,k])}
+function join(a,b,k){for(let i=1;i<a.length;i++){tri(a[i-1],a[i],b[i-1],k);tri(a[i],b[i],b[i-1],k)}}
+function ring(m,fn){return Array.from({length:m+1},(_,i)=>fn(2*Math.PI*i/m))}
+function model(){
+ mesh=[];
+ let x=s.shift-12*s.side,r=s.radius,R=r-s.wall,H=s.height,B=s.board;
+ let floor=[[-B,-B,0],[B,-B,0],[B,B,0],[-B,B,0]];
+ tri(floor[0],floor[1],floor[2],1);tri(floor[0],floor[2],floor[3],1);
+ const band=(r,h)=>ring(112,t=>[x+Math.cos(t)*r,Math.sin(t)*r,h]);
+ const circle=(r,h,k)=>{let a=band(r,h);for(let i=1;i<a.length;i++)tri([x,0,h],a[i-1],a[i],k)};
+ const upper=band(r,H),inner=band(R,H);
+ join(band(r,0),upper,2);join(upper,inner,3);join(inner,band(R,s.floor),4);circle(R,s.floor,5);
+ if(s.level>0)circle(R,s.level,6);
+ let prev;
+ for(let i=0;i<=48;i++){
+   const t=Math.PI*i/48,dy=.28*H*Math.sin(t),dx=s.handle*Math.cos(t),len=Math.hypot(dx,dy);
+   let q=ring(22,a=>{let dir=5.6*Math.cos(a),yy=5.6*Math.sin(a);
+     let xx=Math.max(Math.sqrt((r-.16)**2-yy**2),r-1+s.handle*Math.sin(t)+dy*dir/len);
+     return [x+s.side*xx,yy,H*(.525+.28*Math.cos(t))+dx*dir/len]});
+   if(prev)join(prev,q,7);prev=q;
+ }
+ const u=[-s.side*Math.cos(rad(s.spoon_yaw)),Math.sin(rad(s.spoon_yaw)),0];
+ let lo=0,hi=2;
+ for(let j=0;j<46;j++){let m=(lo+hi)/2;if(-13+(H-s.floor)*m+s.shaft*Math.hypot(1,m)>R)hi=m;else lo=m}
+ let slope=(lo+hi)/2,A=unit(add(mul(u,slope),up)),B0=cross(up,u),C=cross(A,B0),down=Math.hypot(19*A[2],3.3*C[2]);
+ let pt=z=>add([x,0,z],mul(u,-13+(z-s.floor)*slope)),mid=pt(s.floor+down);
+ function oval(c,a,b,f,k){
+   let prev;
+   for(let j=0;j<=18;j++){
+     let lat=Math.PI*(j/18-.5);
+     let q=ring(32,t=>add(add(c,mul(A,Math.sin(lat)*a)),mul(add(mul(B0,b*Math.cos(t)),mul(C,f*Math.sin(t))),Math.cos(lat))));
+     if(prev)join(prev,q,k);prev=q
+   }
+ }
+ oval(mid,19,10,3.3,8);
+ let start=add(mid,mul(A,12)),end=pt(s.spoon_tip),w=s.shaft;
+ const circ=c=>ring(32,t=>add(c,add(mul(B0,w*Math.cos(t)),mul(C,w*Math.sin(t)))));
+ join(circ(start),circ(end),9);oval(start,w,w,w,9);oval(end,w,w,w,9);
+ return {slope,angle:Math.atan(slope)*180/Math.PI};
+}
+function draw(){
+ scheduled=false;
+ let contact=model(),e=rad(s.elevation),a=rad(s.azimuth),F=[Math.sin(a)*Math.cos(e),Math.cos(a)*Math.cos(e),-Math.sin(e)],X=[Math.cos(a),-Math.sin(a),0],Y=cross(F,X),O=sub([0,0,s.focus],mul(F,s.distance));
+ let fx=s.focal*n/1024,edge=n,light=unit([s.light_side*.81,.46,1]),bg=n*n;
+ let points=new Map();
+ function proj(p){if(points.has(p))return points.get(p);let v=sub(p,O),z=dot(v,F),q=[n*.5+dot(v,X)*fx/z,n*.5+dot(v,Y)*fx/z,1/z];points.set(p,q);return q}
+ const z=new Float32Array(bg),metal=new Float32Array(bg),id=new Uint8Array(bg),pix=ctx.createImageData(n,n),buf=pix.data;
+ const base=[[215,233,237],[241,205,154],[239,235,224],[255,254,246],[204,197,185],[225,211,188],[206,115,38],[239,235,224],[128,146,152],[148,161,166]];
+ let near=0,far=1;
+ for(let [aa,bb,cc,k] of mesh){
+  const q=proj(aa),r=proj(bb),t=proj(cc);
+  if(k>1)for(let p of [q,r,t])edge=Math.min(edge,p[0],p[1],n-p[0],n-p[1]);
+  let x0=Math.max(0,Math.ceil(Math.min(q[0],r[0],t[0])-.5)),x1=Math.min(n-1,Math.floor(Math.max(q[0],r[0],t[0])-.5));
+  let y0=Math.max(0,Math.ceil(Math.min(q[1],r[1],t[1])-.5)),y1=Math.min(n-1,Math.floor(Math.max(q[1],r[1],t[1])-.5));
+  let ux=r[0]-q[0],uy=r[1]-q[1],vx=t[0]-q[0],vy=t[1]-q[1],den=ux*vy-vx*uy;
+  if(Math.abs(den)<1e-9)continue;
+  let normal=unit(cross(sub(bb,aa),sub(cc,aa)));
+  if(dot(normal,sub(O,aa))<0)normal=mul(normal,-1);
+  let shade=.91+.205*dot(normal,light);
+  let color=view==="normal"?[dot(normal,X),-dot(normal,Y),-dot(normal,F)].map(v=>127.5*(1+v)):view==="id"?palette[k]:base[k].map(x=>x*shade);
+  for(let y=y0;y<=y1;y++){
+    let c=y+.5-q[1];
+    for(let x=x0;x<=x1;x++){
+      let d=x+.5-q[0],u=(d*vy-c*vx)/den,v=(c*ux-d*uy)/den;
+      if(u<0||v<0||u+v>1)continue;
+      let i=y*n+x,zz=q[2]+(r[2]-q[2])*u+(t[2]-q[2])*v;
+      if(k>=8&&zz>metal[i])metal[i]=zz;
+      if(zz<=z[i])continue;
+      z[i]=zz;id[i]=k;
+      buf[4*i]=color[0];buf[4*i+1]=color[1];buf[4*i+2]=color[2]
+    }
+  }
+ }
+ for(let i=0;i<bg;i++)if(z[i]){near=Math.max(near,z[i]);far=Math.min(far,z[i])}
+ let visible=0,hidden=0,loop=0,tea=0;
+ for(let i=0;i<bg;i++){
+   const j=i*4,k=id[i];buf[j+3]=255;
+   if(k>=8)visible++;else if(metal[i])hidden++;
+   if(k===7)loop++;if(k===6)tea++;
+   if(!k){let c=view==="id"?palette[0]:view==="normal"?[0,0,0]:base[0];buf[j]=c[0];buf[j+1]=c[1];buf[j+2]=c[2]}
+   if(view==="z")buf[j]=buf[j+1]=buf[j+2]=z[i]?15+240*(z[i]-far)/(near-far):0;
+   if(view==="hidden"){
+     let c=metal[i]?(k>=8?[248,204,104]:[227,95,69]):k>1?[45,94,96]:[30,50,60];
+     buf[j]=c[0];buf[j+1]=c[1];buf[j+2]=c[2];
+   }
+   if(view==="lit"&&i>=n&&i%n&&(id[i-1]!==k||id[i-n]!==k))for(let l=0;l<3;l++)buf[j+l]*=.66;
+ }
+ ctx.putImageData(pix,0,0);
+ $("legend").textContent=modes.find(x=>x[0]===view)[2];$("triangles").textContent=mesh.length.toLocaleString()+" TRI  ·  "+n+"²";
+ const stats=[["勺头与杯底","相切"],["勺柄与杯沿","相切 · "+contact.angle.toFixed(1)+"°"],["勺子投影遮挡", (100*hidden/(hidden+visible)).toFixed(1)+"%"],["杯柄可见",loop+" px"],["茶面可见",tea+" px"]];
+ $("facts").replaceChildren(...stats.map(([k,v])=>{let p=document.createElement('p'),a=document.createElement('span');a.textContent=v;p.append(k,a);return p}));
+ const invalid=edge<5;
+ $("hint").textContent=invalid?"有物件超出画幅或过于贴边，请减小焦距。":!loop?"此视角看不见杯柄。":s.level&&!tea?"杯沿遮住了茶面。":"杯底在桌面上，物件完整入镜。";
+ for(const k of ["save","obj"])$(k).disabled=invalid;
+ $("board").dataset.ready=String(1+Number($("board").dataset.ready||0))
+}
+function refresh(){
+ for(let k of Object.keys(fields)){$(k).value=s[k];$(k+"Out").textContent=k==="level"&&!s.level?"无茶水":s[k]+fields[k][4];$(k).disabled=k==="level"&&!s.level}
+ $("empty").textContent=s.level?"倒空茶水":"恢复茶水";
+ document.querySelectorAll('nav button').forEach(el=>el.setAttribute("aria-pressed",String(el.id===view)));
+ if(!scheduled){scheduled=true;requestAnimationFrame(draw)}
+}
+for(let [id,label] of modes){
+ let btn=document.createElement('button');btn.textContent=label;btn.id=id;btn.onclick=()=>{view=id;refresh()};$("modes").append(btn);
+}
+for(let [k,[name,min,max,step]] of Object.entries(fields)){
+ let label=document.createElement('label');label.className="field";let inp=document.createElement('input');inp.type="range";
+ Object.assign(inp,{min,max,step,id:k});inp.setAttribute('aria-label',name);let out=document.createElement("output");out.id=k+"Out";
+ label.append(name,inp,out);$(["azimuth","elevation","focal"].includes(k)?"cam":"parts").append(label);
+ inp.oninput=()=>{s[k]=Number(inp.value);refresh()}
+}
+function download(name,blob){
+ let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+$("mirror").onclick=()=>{s.side*=-1;s.light_side*=-1;s.azimuth*=-1;refresh()};
+$("empty").onclick=()=>{if(s.level){lastLevel=s.level;s.level=0}else s.level=lastLevel;refresh()};
+$("face").onclick=()=>{s.spoon_yaw=-55;refresh()};
+$("side").textContent="换持柄方向";$("side").title="同时调整勺子方向，保持对侧接触";
+$("side").onclick=()=>{s.side*=-1;refresh()};
+$("reset").onclick=()=>{s={...original};lastLevel=s.level;view='lit';$("notice").textContent='';refresh()};
+$("save").onclick=()=>{if(!scheduled)download("tea.json",new Blob([JSON.stringify(s,null,2)],{type:"application/json"}))};
+$("png").onclick=()=>{if(!scheduled)canvas.toBlob(b=>download("tea-"+view+".png",b))};
+$("obj").onclick=()=>{
+ if(scheduled)return;let data=["# Atelier / 02C preview, millimetres, z up"],i=1,last=-1;
+ for(let [a,b,c,k] of mesh){if(last!==k){data.push("g "+names[k]);last=k}
+ for(let p of [a,b,c])data.push("v "+p.map(t=>t.toFixed(5)).join(" "));
+ data.push("f "+i+" "+(i+1)+" "+(i+2));i+=3}
+ download("tea.obj",new Blob([data.join("\n")],{type:"text/plain"}))
+};
+$("load").onclick=()=>$("open").click();
+$("open").onchange=async e=>{
+ try{let file=e.target.files[0];if(!file||file.size>8192)throw Error();let v=JSON.parse(await file.text());
+ if(!v||Object.keys(v).length!==Object.keys(original).length)throw Error();
+ for(let k of Object.keys(original)){
+  if(!Object.hasOwn(v,k)||!Number.isFinite(v[k]))throw Error();
+  if(k in fields){let [,a,b,d]=fields[k];if(k==="level"&&v[k]===0)continue;if(v[k]<a||v[k]>b||(v[k]-a)%d)throw Error()}
+  else if(["side","light_side"].includes(k)){if(![-1,1].includes(v[k]))throw Error()}
+  else if(v[k]!==original[k])throw Error()
+ }
+ s=v;refresh();$("notice").textContent="已载入场景。"
+ }catch{$("notice").textContent="不支持这份场景，已保留原稿。"}finally{$("open").value=""}
+};
+let grab=null;
+function orbit(a,e){s.azimuth=Math.round(Math.min(55,Math.max(-55,a)));s.elevation=Math.round(Math.min(69,Math.max(20,e)));refresh()}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);grab=[e.clientX,e.clientY,s.azimuth,s.elevation]};
+canvas.onlostpointercapture=()=>grab=null;
+canvas.onpointermove=e=>{if(grab)orbit(grab[2]+(e.clientX-grab[0])*.21,grab[3]-(e.clientY-grab[1])*.15)};
+canvas.onkeydown=e=>{if(e.key.startsWith("Arrow")){e.preventDefault();orbit(s.azimuth+2*((e.key==="ArrowRight")-(e.key==="ArrowLeft")),s.elevation+2*((e.key==="ArrowUp")-(e.key==="ArrowDown")))}};
+refresh();
+</script>
+</html>

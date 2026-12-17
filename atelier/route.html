@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>同一张桌面 · 纸签换位</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 "Microsoft YaHei UI",sans-serif;background:#f6f3ea;color:#1f3135}
+main{width:min(94vw,1360px);margin:22px auto}
+header,nav,.row,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header,.spread,footer{justify-content:space-between}
+header{border-bottom:1px solid #dbd8cc;padding-bottom:12px}
+h1,h2,p{font:inherit;margin:0}h1{font:32px/1.5 SimSun,serif}h2{font-size:16px}
+small,.muted{color:#576c68;font-size:13px}.studio{font:12px/1.5 Consolas,monospace;color:#8c532f;letter-spacing:.13em}
+button,select{font:inherit;color:inherit;cursor:pointer;background:#fffdf6;padding:6px 13px;border-radius:5px;border:1px solid #cdcec1}
+button[aria-pressed=true]{background:#136257;color:white;border-color:#136257}button:hover,select:hover{border-color:#156f60}
+nav{margin:17px 0 13px}
+.twins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+article{border:1px solid #dbd8cc;padding:11px;background:#fffdf6;border-radius:7px;min-width:0}
+img{width:100%;display:block;aspect-ratio:1;object-fit:contain;border-radius:3px}
+article .row{margin:0 0 7px}section{margin:12px 0}
+a{color:#126559;text-underline-offset:4px}
+#numbers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;border-bottom:1px solid #dbd8cc;padding:2px 0 14px}
+strong{font:23px/1.4 Georgia,serif;color:#136257;display:block;font-variant-numeric:tabular-nums}
+#verdict{margin:5px 0 10px;color:#165947}#verdict.hold{color:#974c23}
+footer{margin-top:16px;border-top:1px solid #dbd8cc;padding-top:13px}
+@media(max-width:800px){#numbers{grid-template-columns:repeat(3,minmax(0,1fr))}button,select{font-size:13px;padding:6px 9px}.twins{gap:6px}article{padding:6px}h2{font-size:14px}h1{font-size:26px}}
+@media(max-width:490px){.twins{grid-template-columns:minmax(0,1fr)}main{margin:12px auto}nav{gap:5px}strong{font-size:20px}nav{margin:10px 0}}
+</style>
+<main>
+<header><div><div class="studio">ATELIER　/　02A ＋ 02E　·　PAPER ROUTE</div><h1>同一张桌面，五次摆放</h1></div>
+<div class="row"><label for="source">选择底稿</label><select id="source"></select><a href="results.json">实验数据</a></div></header>
+<nav class="spread">
+<div class="row" id="steps"></div>
+<div class="row"><button id="mask" aria-pressed="false">显示允许区</button><a id="ora">分层 ORA</a><a id="record">坐标与测量</a></div>
+</nav>
+<div class="twins">
+<article><div class="row spread"><h2>校准底稿</h2><small id="where"></small></div><a id="left" href="#"><img id="before" alt="本次选定的底稿"></a></article>
+<article><div class="row spread"><h2 id="heading">换位结果</h2><small id="coords"></small></div><a id="right" href="#"><img id="after" alt="纸签移动后的桌面"></a></article>
+</div>
+<section id="numbers"></section>
+<p id="verdict"></p>
+<p class="muted">每个位置都从同一份校准底稿独立计算。桌面原点在左上，坐标用毫米表示，正角为顺时针。先前被纸签遮挡的木纹是局部估计。白色允许区包含旧位置、纸签和接触阴影。程序没有再次调用生图模型。</p>
+<footer><span class="muted">返回原位会调取校准底稿。重复摆放另从磁盘读入底稿，重算第三个位置后逐像素对照。</span><a id="native" href="route.kra">打开首份底稿的第三位置 KRA</a></footer>
+</main>
+<script>
+"use strict";
+const D=__SUMMARY__;
+const $=id=>document.getElementById(id);
+const names={across:"横移",angle:"原地旋转",middle:"平移与反转角度",far:"远端斜放",return:"回到原位"};
+let step="middle",mask=false;
+$("native").hidden=!D.native;
+for(const [key,r] of Object.entries(D.rows))$("source").append(new Option((r.station==="U"?"上方":"下方")+" · "+key.split("_")[1],key));
+for(let [key,title] of Object.entries(names)){
+ let b=document.createElement("button");b.textContent=title;b.dataset.step=key;
+ b.onclick=()=>{step=key;draw()};$("steps").append(b);
+}
+const fmt=v=>v==null?"—":Number(v.toFixed(2));
+function draw(){
+ const k=$("source").value,r=D.rows[k],v=r.edits[step],p=k+"/"+step+"/";
+ for(let b of $("steps").children)b.setAttribute("aria-pressed",b.dataset.step===step?"true":"false");
+ $("mask").setAttribute("aria-pressed",mask?"true":"false");$("mask").textContent=mask?"显示换位稿":"显示允许区";
+ $("before").src=$("left").href="../"+D.paper+"/cards/"+k+"/result.png";
+ $("after").src=$("right").href=p+(mask?"area.png":"result.png");
+ $("where").textContent="392, "+(r.station==="U"?119:271)+" mm  /  0°";
+ $("coords").textContent=v.target.slice(0,2).join(", ")+" mm  /  "+v.target[2]+"°";
+ $("ora").href=p+"project.ora";$("record").href=p+"check.json";
+ $("heading").textContent=mask?"白色为允许区":names[step];
+ const stats=[["中心误差 · px",fmt(v.center_error)],["最大角点误差 · px",fmt(v.measured?.corner)],["孔心误差 · px",fmt(v.measured?.hole)],["总改动 · 像素",v.changed.toLocaleString()],["越界 · 像素",v.outside]];
+ $("numbers").replaceChildren();
+ for(let [label,value] of stats){
+   const d=document.createElement("div"),n=document.createElement("strong"),s=document.createElement("small");n.textContent=value;s.textContent=label;
+   d.append(n,s);$("numbers").append(d)
+ }
+ $("verdict").textContent=({candidate:"位置和孔位复核通过，已另存四层候选。",original:"已调回原始底稿。没有经过逆变换。",review:"本位置需复核，保留底稿。"}[v.decision])+"　重复第三位置差异 "+r.repeat_change+" 像素，回到原位差异 "+r.return_change+" 像素。";
+ $("verdict").className=v.decision==="review"?"hold":"";
+}
+$("source").onchange=draw;$("mask").onclick=()=>{mask=!mask;draw()};
+if(Object.hasOwn(D.rows,location.hash.slice(1)))$("source").value=location.hash.slice(1);
+draw();
+</script></html>

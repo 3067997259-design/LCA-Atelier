@@ -1,0 +1,194 @@
+{
+  "name": "分镜 · 四类字段",
+  "id": "typedBoard",
+  "rev": 1,
+  "graph": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "atelier.local.Request",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "rewrite",
+        "type": "atelier.local.LLM",
+        "data": {
+          "preset": "",
+          "contextKeys": "",
+          "skill": "",
+          "instruction": "为画师写一条分镜描述。给出观察位置、室内与否和合适的画幅，不知道楼层时省略它。",
+          "pattern": "{text}",
+          "readDownstream": true,
+          "field": "custom",
+          "structure": "[{\"id\":\"ratio\",\"name\":\"aspect_ratio\",\"options\":[\"3:4\",\"16:9\"],\"required\":true,\"type\":\"enum\"},{\"id\":\"point\",\"name\":\"viewpoint\",\"required\":true,\"type\":\"string\"},{\"id\":\"inside\",\"name\":\"indoor\",\"required\":true,\"type\":\"bool\"},{\"id\":\"level\",\"name\":\"floor\",\"required\":false,\"type\":\"number\"}]"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 258,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "paint",
+        "type": "atelier.local.Generate",
+        "data": {
+          "preset": "",
+          "contextKeys": "",
+          "skill": "",
+          "size": "",
+          "quality": "",
+          "aspect_ratio": "upstream",
+          "image_size": "1K"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 1490,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "out",
+        "type": "atelier.local.Output",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 1770,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "point",
+        "type": "atelier.local.Detail",
+        "data": {
+          "valueType": "string",
+          "caption": "观察位置"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 590,
+            "y": 180
+          }
+        }
+      },
+      {
+        "id": "inside",
+        "type": "atelier.local.Detail",
+        "data": {
+          "valueType": "bool",
+          "caption": "室内"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 885,
+            "y": 180
+          }
+        }
+      },
+      {
+        "id": "level",
+        "type": "atelier.local.Detail",
+        "data": {
+          "valueType": "number",
+          "caption": "楼层"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 1180,
+            "y": 180
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "start",
+        "sourceHandle": "text",
+        "target": "rewrite",
+        "targetHandle": "text",
+        "edge_type": "data"
+      },
+      {
+        "id": "e3",
+        "source": "rewrite",
+        "sourceHandle": "f_ratio",
+        "target": "paint",
+        "targetHandle": "ratio",
+        "edge_type": "data"
+      },
+      {
+        "id": "e4",
+        "source": "paint",
+        "sourceHandle": "image",
+        "target": "out",
+        "targetHandle": "image",
+        "edge_type": "data"
+      },
+      {
+        "id": "pointText",
+        "source": "rewrite",
+        "sourceHandle": "text",
+        "target": "point",
+        "targetHandle": "text",
+        "edge_type": "data"
+      },
+      {
+        "id": "pointField",
+        "source": "rewrite",
+        "sourceHandle": "f_point",
+        "target": "point",
+        "targetHandle": "value",
+        "edge_type": "data"
+      },
+      {
+        "id": "insideText",
+        "source": "point",
+        "sourceHandle": "text",
+        "target": "inside",
+        "targetHandle": "text",
+        "edge_type": "data"
+      },
+      {
+        "id": "insideField",
+        "source": "rewrite",
+        "sourceHandle": "f_inside",
+        "target": "inside",
+        "targetHandle": "value",
+        "edge_type": "data"
+      },
+      {
+        "id": "levelText",
+        "source": "inside",
+        "sourceHandle": "text",
+        "target": "level",
+        "targetHandle": "text",
+        "edge_type": "data"
+      },
+      {
+        "id": "levelField",
+        "source": "rewrite",
+        "sourceHandle": "f_level",
+        "target": "level",
+        "targetHandle": "value",
+        "edge_type": "data"
+      },
+      {
+        "id": "e2",
+        "source": "level",
+        "sourceHandle": "text",
+        "target": "paint",
+        "targetHandle": "text",
+        "edge_type": "data"
+      }
+    ]
+  }
+}

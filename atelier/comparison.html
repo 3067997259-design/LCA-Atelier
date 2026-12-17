@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>一枚纸书签 · Atelier 实验册</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ground:#f2f0e9;--sheet:#fffef9;--ink:#222e2b;--muted:#5c6965;--rule:#d5d8ce;--green:#176052;--rose:#a03e26;--lemon:#715420;--light:#dfede4}
+body{margin:0 auto;max-width:1720px;padding:28px clamp(14px,3vw,58px) 64px;color:var(--ink);background:var(--ground);font:15px/1.62 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p,figure{margin:0}h1{font:700 clamp(30px,3vw,42px)/1.3 "Songti SC",STSong,serif;letter-spacing:.06em}
+small,.slim{font-size:13px;color:var(--muted)}.kicker{font:600 13px/1.8 Consolas,monospace;letter-spacing:.13em;color:var(--green)}
+h2{font-size:21px}h3{font-size:17px}.row,.tabs,header,nav,figcaption{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.push{margin-left:auto}header{justify-content:space-between;gap:20px;border-bottom:1px solid var(--rule);padding-bottom:21px}header p{margin-top:8px;max-width:800px}
+a{color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
+header a,button{border-radius:7px;border:1px solid #c5ccbf;padding:7px 14px;background:var(--sheet);text-decoration:none;cursor:pointer;font:inherit;color:inherit}
+button:hover,header a:hover{border-color:var(--green);color:var(--green)}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #d79528;outline-offset:3px}
+button[aria-pressed=true],.main{background:var(--green);color:#fff;border-color:var(--green)}.main:hover{color:white;background:#16463c}
+nav{padding:14px 0;gap:14px;font-size:14px}nav a{text-decoration:none;font-weight:600}nav a:hover{text-decoration:underline}
+.band{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--rule);border-radius:12px;background:var(--sheet);margin:0 0 22px}
+.band section{padding:14px 22px}.band section+section{border-left:1px solid var(--rule)}.band b{display:block;font:600 25px/1.5 "Segoe UI",sans-serif;color:var(--green)}
+#toolbar{margin:16px 0 14px;gap:12px}input{accent-color:var(--green)}label{cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+figure,.paper{border:1px solid var(--rule);background:var(--sheet);border-radius:12px;overflow:hidden;min-width:0}
+figcaption,.foot{padding:12px 15px}.foot{font-size:14px}.foot p{margin-top:4px}
+.thumb{display:block;padding:0;width:100%;border:none;border-radius:0;aspect-ratio:1;cursor:zoom-in;background:#e2e1d7;position:relative}
+.thumb:focus-visible{outline-offset:-3px}.thumb:focus-visible img{opacity:.8}.thumb:hover img{filter:brightness(.972)}
+.thumb img,.thumb svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.thumb svg{pointer-events:none}
+.tag{padding:3px 8px;color:var(--green);background:var(--light);border-radius:5px;font:600 15px/1.35 Consolas,monospace}
+.good,.bad,.maybe{padding:2px 7px;border-radius:5px;font-size:13px;background:#e3eee2;color:#195748}.bad{color:var(--rose);background:#f7e6df}.maybe{color:var(--lemon);background:#f2ebd1}
+.legend{display:inline-block;width:18px;vertical-align:middle;border-top:3px dashed #02796d;margin-right:3px}
+.legend.obs{border-top:3px solid #ad3e2b}.tabs button{padding:6px 13px;font-size:14px}details{margin-top:8px}summary{color:var(--green);cursor:pointer}
+.paper{margin:28px 0 0;padding:clamp(14px,2vw,28px)}.paper>p,.paper>h3,.paper>.row{margin:8px 0}
+.scroll{overflow:auto;margin:14px 0;width:100%}
+table{width:100%;border-collapse:collapse;font-size:14px;text-align:right;white-space:nowrap}
+th,td{padding:9px 12px;border-bottom:1px solid #e3e4da}th{color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--sheet)}
+#matrix td{text-align:center}#matrix th{text-align:center}#matrix th:first-child{text-align:left}
+#matrix tbody tr:nth-child(6) th,#matrix tbody tr:nth-child(6) td{border-bottom:2px solid #78998e}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#efefe8;border-radius:7px;padding:13px;line-height:1.6;font-size:14px}
+#graphs svg{display:block;width:100%;height:auto;min-width:650px}
+dialog{width:min(1460px,98vw);max-height:96vh;padding:16px;border-radius:13px;border:0;background:var(--sheet);color:var(--ink);overflow:auto}
+dialog::backdrop{background:#162624c9}.big{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,370px);gap:14px;margin-top:10px}
+#photo{display:block;overflow:auto;max-height:80vh;background:#ebece3}
+#photo .thumb{width:min(100%,79vh);margin:auto}#photo .native{width:1024px;cursor:zoom-out}
+aside{font-size:14px;overflow:auto;max-height:80vh;min-width:0;padding:0 6px 16px}aside p{margin:7px 0}.check{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--rule);padding:4px 0}
+#promptGrid details{border-top:1px solid var(--rule);padding:8px 0}code{overflow-wrap:anywhere}footer{margin-top:19px}
+@media(max-width:1050px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.band{grid-template-columns:1fr 1fr}.band section:nth-child(3){border-left:none}.band section:nth-child(n+3){border-top:1px solid var(--rule)}.push.wide{margin-left:0}}
+@media(max-width:760px){body{font-size:14px;padding-top:16px}header{gap:12px}header a,button{padding:6px 10px}.grid,.big{grid-template-columns:1fr}.band section{padding:9px 12px}.band b{font-size:21px}#toolbar{display:grid}dialog{padding:10px}.big aside{max-height:none}.tabs{gap:5px}.tabs button{padding:5px 9px}.foot,figcaption{padding:10px}.push{margin-left:auto}.tabs .push{margin-left:0}}
+</style></head>
+<body>
+<header><div><div class="kicker">ATELIER　/　MOSS-IMAGE　 ·　 02A + 02B</div><h1>一枚纸书签</h1>
+<p>一张窗边木桌，一本摊开的书，旁边一枚浅灰色纸书签。用同一批随机种子，观察换一种说法或移动两个框，画面能跟着改变多少。</p></div>
+<div class="row" id="links"><a class="main" href="blind.html">先独立看图</a></div>
+</header>
+<nav id="menu"><a href="overview.html">整版看图 ↗</a><a href="#gallery">对照画廊</a><a href="#quality">逐项核对</a><a href="#place">布局服从</a><a href="#cost">时间与内存</a><a href="#words">实际输入</a><a class="push" href="metrics.json">原始指标 ↗</a></nav>
+<div class="band" id="stats"></div>
+<main>
+<section id="gallery"><div class="row"><h2>同题对照</h2><div class="tabs push" id="modes"></div></div>
+<div class="row" id="toolbar"><div class="tabs" id="keys"></div><div class="row push wide"><label><input type="checkbox" id="target"> <i class="legend"></i>目标框</label>
+<label><input type="checkbox" id="actual"> <i class="legend obs"></i>实测框</label><label><input type="checkbox" id="notes" checked> 显示评分</label></div></div>
+<p id="explain" class="slim" style="margin-bottom:10px"></p><div class="grid" id="cards"></div>
+</section>
+<section id="quality" class="paper"><div class="row"><h2>十三项核对</h2><a class="push slim" id="qCsv" hidden href="quality.csv">逐张评分 CSV</a></div>
+<p id="method"></p><div class="scroll"><table id="matrix"></table></div>
+<p class="slim">每格为明确符合的张数与总张数。橙色数字为额外待审数。前六项同时符合才记为基本通过。图像无法证明木材品种、孔洞真实贯通或纸张材质。书页留白是附加观察项。</p></section>
+<section id="place" class="paper"><h2>书签跟着框走了吗</h2>
+<p>两组采用同一段文字。左、右的唯一区别是书和书签框的水平位置。书签压在书上时不计左右命中。</p>
+<div class="scroll"><table id="layouts"></table></div><p id="pairs"></p>
+<div class="scroll" id="motionWrap" hidden><table id="motion"></table></div>
+<p id="motionNote" class="slim"></p>
+<div id="edition" class="row"></div>
+<p class="slim">交并比是可见外接框与目标框的重叠面积除以两框合并面积，越接近 1 越好。中心偏差按 1024 像素画幅计算。没有唯一可辨纸签时不报交并比，左右判定仍计入分母。外接框只给出位置和范围，无法证明轮廓、穿孔、方向或接触正确。</p></section>
+<section id="cost" class="paper"><div class="row"><h2>这台电脑上的开销</h2><a class="push slim" id="tCsv" hidden href="runtime.csv">逐步计时 CSV</a></div>
+<p id="device"></p><div class="scroll"><table id="time"></table></div><p id="encoding"></p>
+<p id="resources"></p><div id="graphs"></div><p class="slim">显存取整卡 NVML 读数扣除固定 148 MiB 保留量，包含桌面与其他程序。工作集与私有提交量取绘制后端进程。按时间段保留峰值或可用内存低点，短时峰值可能漏采。总耗时包含取条件、采样、解码和保存，不含单列的编码与进程启动。</p>
+<div id="prior"></div><div id="probes"></div><details id="trail"><summary>启动、异常和原始回执</summary><div id="runlog"></div></details>
+</section>
+<section id="words" class="paper"><h2>输入如何写</h2><p>展开可查看实际发送的正面文本或布局数据。各条件共用一个负面输入。英文标签来自画室短语表，扩写由 Agent 手工组织。未经运行时的语言模型再次改写。</p><div id="promptGrid"></div></section>
+</main>
+<footer class="slim">本机开发样本 · 固定种子 · 首张保留 · 仅供候选复核　 <a href="#">回到页首 ↑</a></footer>
+<dialog id="zoom" aria-label="放大查看"><div class="row"><h3 id="zoomName"></h3><div class="row push"><button id="prev" aria-label="上一张">←</button><button id="next" aria-label="下一张">→</button><button id="one">原始尺寸</button><button id="layers">切换标框</button><button id="close">关闭</button></div></div><div class="big"><div id="photo"></div><aside id="detail"></aside></div></dialog>
+<script>
+'use strict'
+const report=/*PAYLOAD*/;
+const $=id=>document.getElementById(id), all=report.measurements,pics=all.pictures,scores=report.scores,labels=report.labels,rows=scores.results,groups=report.groups
+const arms=Object.keys(labels).filter(a=>groups[a]),seeds=report.plan.seeds
+const measured=Object.keys(pics).length,seen=Object.keys(rows).length
+const num=(n,k=1)=>typeof n==='number'?n.toFixed(k):'—',pct=n=>num(n*100,1)+'%',sec=s=>num(s)+' s'
+const gb=v=>num(v/1024,2)+' GiB', total=vals=>vals.reduce((s,t)=>s+t,0),max=(rs,k)=>Math.max(...Object.values(rs).map(r=>r[k]))
+const el=(tag,txt,cls)=>{const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;if(cls)node.className=cls;return node}
+const link=(title,href)=>{const node=el('a',title);node.href=href;return node}
+const action=(txt,fn,on)=>{const b=el('button',txt);b.onclick=fn;if(on!==undefined)b.setAttribute('aria-pressed',String(on));return b}
+const count=(n,all)=>Number.isFinite(n)?n+' / '+all:'—'
+const path=r=>'../'+r.run+'/output/'+r.filename
+function table(dest,head,lines){
+ const t=typeof dest==='string'?$(dest):dest
+ t.replaceChildren()
+ const h=t.createTHead().insertRow()
+ for(const title of head)h.append(el('th',title))
+ const body=t.createTBody()
+ for(const values of lines){
+  const tr=body.insertRow()
+  for(const [i,k] of values.entries()){
+   const cell=el(i?'td':'th');cell.append(k instanceof Node?k:String(k));tr.append(cell)
+  }
+ }
+}
+const stat=(title,answer,detail)=>{let block=el('section');block.append(el('small',title),el('b',answer),el('small',detail));$('stats').append(block)}
+const check=code=>el('span',({Y:'符合',N:'不符','?':'待审'})[code],({Y:'good',N:'bad','?':'maybe'})[code])
+const side=v=>({left:'左侧',right:'右侧',other:'其他位置',unknown:'不确定'})[v]
+const passing=Object.values(rows).filter(v=>v.passed).length,paired=Object.values(scores.pairs)
+const tagList=()=>arms.flatMap(a=>seeds.map(s=>a+'_'+s)).filter(t=>pics[t])
+let mode='seed',active=seeds.find(s=>arms.some(a=>pics[a+'_'+s])),position=0,native=false,showTarget=false,showMarked=false
+const tags=()=>tagList().filter(t=>mode==='all'||(mode==='seed'?t.endsWith('_'+active):mode==='arm'?t.startsWith(active+'_'):['C','E','R'].includes(t[0])))
+function label(t){
+ const [a,s]=t.split('_')
+ return a+' · '+labels[a]+'　'+s
+}
+const svgEl=(tag,attrs,title)=>{
+ const e=document.createElementNS('http://www.w3.org/2000/svg',tag)
+ for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v)
+ if(title)e.textContent=title
+ return e
+}
+function picture(t,big=false){
+ const b=action('',()=>{if(big){flipNative()}else{openTag(t)}})
+ b.className='thumb'+(big&&native?' native':'');b.setAttribute('aria-label',big?'切换原始尺寸':'放大 '+label(t))
+ const img=el('img');img.alt=label(t);img.src=path(pics[t]);b.append(img)
+ const svg=svgEl('svg',{viewBox:'0 0 1024 1024','aria-hidden':true})
+ const add=(boxes,target)=>{
+  if(!boxes)return
+  boxes.forEach((box,i)=>{
+   if(!box)return
+   const [x,y,r,f]=box,color=target?'#02796d':'#ad3e2b'
+   for(const [ink,width] of [['white',8],[color,5]]){
+    svg.append(svgEl('rect',{x,y,width:r-x,height:f-y,stroke:ink,fill:'none','stroke-width':width,'stroke-dasharray':target?'16 8':'none'}))
+   }
+   const title=(target?'目标':'实测')+(i?'签':'书')
+   const ty=Math.max(35,Math.min(1012,target?y-9:f+34)),tx=Math.min(916,x+4)
+   svg.append(svgEl('text',{x:tx,y:ty,fill:color,'font-size':32,'font-weight':700,stroke:'white','stroke-width':5,'paint-order':'stroke'},title))
+  })
+ }
+ if(big?showTarget:$('target').checked)add(report.expected[t[0]],true)
+ if(big?showMarked:$('actual').checked)add(rows[t]?.boxes,false)
+ b.append(svg);return b
+}
+function series(){
+ $('modes').replaceChildren(...Object.entries({seed:'同种子',arm:'同写法',mirrors:'镜像对照',all:'全部'}).map(([kind,name])=>action(name,()=>{
+  mode=kind;active=mode==='arm'?arms[0]:seeds.find(s=>arms.some(a=>pics[a+'_'+s]));series()
+ },mode===kind)))
+ const choices=mode==='seed'?seeds.filter(s=>arms.some(a=>pics[a+'_'+s])):mode==='arm'?arms:[]
+ $('keys').replaceChildren(...choices.map(v=>action(mode==='arm'?v+' '+labels[v]:String(v),()=>{active=v;series()},active===v)))
+ if(!choices.length)$('keys').append(el('b',mode==='mirrors'?'扩写 / 右框 / 左框':'按条件排列'))
+ $('explain').textContent=mode==='mirrors'?'每个种子按 C、E、R 排列。两组布局只有框的横坐标不同。勾选目标框看预期位置，勾选实测框看目测范围。':'点图查看原始尺寸、逐项判定和对应工作流。绿色虚框为起稿目标，红色实框为目测范围。缺失或多重物件不挑选其中一个。'
+ $('cards').replaceChildren()
+ for(const t of ordered()){
+  const [arm,seed]=t.split('_'),r=pics[t],v=rows[t],entry=el('figure'),top=el('figcaption'),f=el('div',undefined,'foot')
+  const meta=el('small',seed,'push')
+  top.append(el('span',arm,'tag'),el('b',labels[arm]),meta)
+  const base=el('div',undefined,'row')
+  if(v&&$('notes').checked)base.append(el('span',v.passed?'基本通过':v.codes.slice(0,6).includes('N')?'基本项偏离':'基本项待审',v.passed?'good':v.codes.slice(0,6).includes('N')?'bad':'maybe'))
+  base.append(el('small',sec(r.elapsed_s)+' · '+gb(r.gpu_card_peak_mib)))
+  const raw=link('原图 ↗',path(r));raw.className='push slim';raw.target='_blank';raw.rel='noopener';base.append(raw);f.append(base)
+  if(report.boards?.[t]){const ora=link('分层 ORA',report.boards[t].path);ora.className='slim';base.append(ora)}
+  if(v&&$('notes').checked){
+   f.append(el('p',v.note))
+   if(v.layout)f.append(el('p','纸签交并比 '+num(v.layout.iou[1],2)+'　·　'+(v.layout.side_matched?'左右命中':'左右未命中'),'slim'))
+  }
+  entry.append(top,picture(t),f);$('cards').append(entry)
+ }
+}
+function ordered(){
+ const data=tags()
+ if(mode==='mirrors')data.sort((a,b)=>seeds.indexOf(+a.slice(2))-seeds.indexOf(+b.slice(2)))
+ return data
+}
+function flipNative(){
+ native=!native
+ $('photo').firstChild.classList.toggle('native',native)
+ $('one').textContent=native?'适应窗口':'原始尺寸'
+}
+function openTag(t){
+ const list=ordered(),v=rows[t],r=pics[t]
+ position=list.indexOf(t);native=false;showTarget=$('target').checked;showMarked=$('actual').checked
+ $('zoomName').textContent=label(t)+'　'+(position+1)+' / '+list.length
+ $('one').textContent='原始尺寸'
+ $('photo').replaceChildren(picture(t,true));$('photo').scrollTo(0,0)
+ const a=$('detail');a.replaceChildren();a.scrollTo(0,0)
+ a.append(link('原始 PNG ↗',path(r)),'　',link('采样工作流','../'+r.run+'/'+t+'.api.json'),'　',link('回执','../'+r.run+'/'+t+'.result.json'))
+ if(report.boards?.[t])a.append('　',link('分层 ORA',report.boards[t].path))
+ if(v&&$('notes').checked){
+  a.append(el('p',v.note))
+  for(const [key,title] of Object.entries(scores.fields)){
+   const line=el('div',undefined,'check')
+   line.append(el('span',title),check(v.criteria[key]));a.append(line)
+  }
+  a.append(el('p','相对位置　'+side(v.side)))
+  if(v.layout){
+   a.append(el('p','书 / 书签交并比　'+v.layout.iou.map(x=>num(x,3)).join(' / ')))
+   a.append(el('p','框中心偏差　'+v.layout.offset_px.map(x=>num(x)).join(' / ')+' px'))
+   const bounds=report.pairs?.layout?.[t]?.iou_if_edges_move_8px?.[1]
+   if(bounds)a.append(el('p','将每条目测边界分别平移 ±8 px，枚举 16 种组合。含初始值，纸签交并比范围 '+bounds.map(x=>num(x,2)).join(' 至 ')+'。此项只反映标框敏感性。','slim'))
+  }
+ }
+ a.append(el('p','采样 '+sec(r.sample_s)+'　解码 '+sec(r.vae_s)+'　总计 '+sec(r.elapsed_s)),el('p','整卡峰值 '+gb(r.gpu_card_peak_mib)+'　工作集 '+gb(r.rss_peak_mib)))
+ const p=report.plan.prompts[t[0]]
+ a.append(el('pre',typeof p==='string'?p:JSON.stringify(p,null,2)))
+ a.append(el('small','SHA-256'),el('code',r.sha256,'slim'))
+ if(!$('zoom').open)$('zoom').showModal()
+}
+function turn(n){const list=ordered();openTag(list[(position+n+list.length)%list.length])}
+$('prev').onclick=()=>turn(-1);$('next').onclick=()=>turn(1)
+$('zoom').onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();turn(e.key==='ArrowLeft'?-1:1)}}
+$('close').onclick=()=>$('zoom').close()
+$('one').onclick=flipNative
+$('layers').onclick=()=>{showTarget=showMarked=!(showMarked||showTarget);$('photo').replaceChildren(picture(ordered()[position],true))}
+for(const key of ['target','actual','notes'])$(key).onchange=series
+if(!seen){$('notes').checked=false;$('notes').disabled=true;$('actual').disabled=true}
+if(report.signal)$('menu').insertBefore(link('布局传递实验 ↗','../'+report.signal+'/index.html'),$('menu').lastElementChild)
+if(report.desk){
+ for(const [title,file] of [['起稿台','index.html'],['写词台','writer.html']])$('links').append(link(title,'../'+report.desk+'/'+file))
+ if(report.desk_native)$('links').append(link('Krita 文件','../'+report.desk+'/desk.kra'))
+ $('edition').append(link('右侧初始稿 ↗','../'+report.desk+'/overlay.png'))
+ if(report.mirror_desk){
+   $('edition').append(' · ',link('左侧初始稿 ↗','../'+report.mirror_desk+'/overlay.png'))
+   if(report.mirror_native)$('edition').append(' · ',link('左侧 Krita 工程','../'+report.mirror_desk+'/desk.kra'))
+ }
+ if(Object.keys(report.boards||{}).length)$('edition').append(el('p','在布局图下方下载 ORA。默认只显示原图，可逐层打开目标框、结构线与目测框。','slim'))
+}
+stat('本轮正式样本',measured+' / 18',arms.length+' 种写法 · 每种最多 3 张')
+stat('六项同时满足',seen?count(passing,seen):'待核对','有一项待审即不计通过')
+stat('同种子左右均命中',paired.length?count(paired.filter(Boolean).length,paired.length):'待核对','右框与左框同时有效')
+stat('缓存后平均耗时',sec(total(Object.values(pics).map(x=>x.elapsed_s))/measured),'每张 25 步 · 含解码与保存')
+series()
+$('method').textContent=seen?'按固定的图号逐张填写。每种写法只有三个种子，颜色反映本批结果，不能推断其他场景的成功率。':'尚未附带评分。请打开上方独立看图页记录，再用导出的文件编译报告。'
+const mat=Object.entries(scores.fields).map(([key,title])=>[title,...arms.map(a=>{
+ const v=groups[a],c=v.counts?.[key]
+ if(!c)return '—'
+ const cell=el('span',count(c.Y||0,v.n),(c.Y===v.n?'good':''))
+ if(c['?'])cell.append(' ',el('span',c['?']+'?','maybe'))
+ return cell
+})])
+for(const [k,title] of [['passed','基本通过'],['all_pass','十三项全部通过']]){
+ mat.push([title,...arms.map(a=>count(groups[a][k],groups[a].n))])
+}
+table('matrix',['观察项',...arms.map(a=>a+' '+labels[a])],mat)
+table('layouts',['布局条件','相对位置正确','可定位的纸签','书交并比','纸签交并比','纸签中心偏差 (px)'],['E','R'].filter(a=>groups[a]).map(a=>{
+ const g=groups[a];return [a+' '+labels[a],count(g.matched,g.n),count(g.localized,g.n),num(g.mean_book_iou,3),num(g.mean_paper_iou,3),num(g.mean_paper_offset_px)]
+}))
+$('pairs').textContent=paired.length?'成对比较　'+Object.entries(scores.pairs).map(([s,b])=>s+'　'+(b?'两侧均命中':'未同时命中')).join('　　 '):'尚缺成对记录。'
+if(report.pairs&&Object.keys(report.pairs.mirror).length){
+ $('motionWrap').hidden=false
+ table('motion',['种子','书的预期位移','书的实际位移','签的预期位移','签的实际位移','签的位移比'],Object.entries(report.pairs.mirror).map(([k,v])=>[k,num(v.target_dx[0]),num(v.observed_dx[0]),num(v.target_dx[1]),num(v.observed_dx[1]),num(v.normalized[1],2)]))
+ $('motionNote').textContent='按右框组减左框组计算中心横向位移，单位 px。位移比接近 1 代表移动量接近设计，负值代表方向相反。缺少任一清晰框就留空。'
+}
+const job=all.jobs[0],enc=all.encodings
+$('device').textContent=job.gpu.replace(/^cuda:\d+ /,'').split(' : ')[0]+'　·　ComfyUI '+job.comfy+'　·　PyTorch '+job.torch+'　·　1024 × 1024　·　SFT INT8'
+table('time',['条件','文本序列长度','正面编码一次','平均采样','平均整张','整卡峰值','工作集峰值'],arms.map(a=>{
+ const g=groups[a];return [a+' '+labels[a],enc[a].tokens,sec(g.positive_s),sec(g.mean_sample_s),sec(g.mean_ready_s),gb(g.peak_gpu_mib),gb(g.peak_rss_mib)]
+}))
+$('encoding').textContent='共享负面编码 '+sec(enc.N.elapsed_s)+'，'+Object.keys(enc).length+' 份条件共用 '+num(total(Object.values(enc).map(x=>x.bytes))/1048576,2)+' MiB。本次成功的编码作业合计 '+sec(total(Object.values(enc).map(x=>x.elapsed_s)))+'，含复用的负面输入。'
+if(report.costs){
+ const c=report.costs
+ $('tCsv').hidden=$('qCsv').hidden=false
+ $('resources').textContent='绘制进程 '+num(c.paint_process_seconds/60)+' 分钟，编码进程 '+num(c.encoding_process_seconds/60)+' 分钟，更早的准备尝试 '+num(c.prior_attempt_seconds/60)+' 分钟。会话累计 '+num(c.process_seconds_including_recorded_trials/60)+' 分钟。'+(c.average_seconds_per_basic_pass?'按本批基本通过数摊分，每张 '+num(c.average_seconds_per_basic_pass/60)+' 分钟。':'')+'以上时间包含废稿消耗，未计开发、评分与进程间隔。'
+}
+function graph(run,heading){
+ if(!run.samples?.length)return
+ const line=el('p',heading+' · '+sec(run.total_s)+'（启动 '+sec(run.startup_s)+'）')
+ const graph=svgEl('svg',{viewBox:'0 0 1110 242',role:'img','aria-label':'内存和显存时间折线图'})
+ const last=run.total_s,cap=Math.max(2,Math.ceil(Math.max(...run.samples.flatMap(row=>row.slice(1)))/2048)*2)
+ const x=n=>50+n/last*1010,y=n=>196-(n/1024/cap*150)
+ const txt=(x,y,title,color,align='start')=>graph.append(svgEl('text',{x,y,fill:color,'font-size':14,'text-anchor':align},title))
+ for(let v=0;v<=cap;v+=2){
+  graph.append(svgEl('line',{x1:50,x2:1060,y1:y(v*1024),y2:y(v*1024),stroke:'#d9dbcf'}))
+  txt(36,y(v*1024)+4,String(v),'#5a6861','end')
+ }
+ for(let i=0;i<=5;i++)txt(x(last*i/5),220,num(last*i/300)+' min','#5a6861','middle')
+ txt(14,24,'GiB','#5a6861')
+ const keys=[['整卡已用显存','#196254'],['进程工作集','#b35440'],['进程私有提交','#68549d'],['系统可用内存','#927121']]
+ for(const [i,[title,color]] of keys.entries()){
+  txt(80+i*243,24,'━━  '+title,color)
+  graph.append(svgEl('polyline',{points:run.samples.map(r=>x(r[0])+','+y(r[i+1])).join(' '),fill:'none',stroke:color,'stroke-width':2}))
+ }
+ const box=el('div',undefined,'scroll');box.append(graph);$('graphs').append(line,box)
+}
+if(all.encoder)graph(all.encoder,'文本阶段 · 本轮编码进程')
+for(const [i,r] of all.jobs.entries())graph(r,'绘制进程 '+(i+1)+' · 预留 '+r.settings[r.settings.indexOf('--vram-headroom')+1]+' GiB')
+function mini(id,title,head,lines){
+ const wrap=el('div',undefined,'scroll'),t=el('table')
+ table(t,head,lines);wrap.append(t);$(id).append(el('h3',title),wrap)
+}
+const old=Object.entries(report.original)
+if(old.length){
+ mini('prior','同种子短句复现',['旧图','本轮','原采样','本轮采样','改变像素','平均通道差 / 255','最大差 / 255'],old.map(([t,r])=>[
+ link('原图 '+r.seed,r.old_file),link(t,path(pics[t])),sec(r.old_sample_s),sec(pics[t].sample_s),pct(r.raw.changed/r.raw.pixels),num(r.raw.mae,4),r.raw.max]))
+ $('prior').append(el('p','比较 RGB 像素，不以文件字节代替可见差异。文本传递、设备预留与会话都有变化，不能归因于单一因素。','slim'))
+}
+if(report.probes?.length){
+ mini('probes','额外参数对照 · 不计质量分',['图像','预留 (GiB)','采样','整张','整卡峰值','改变像素','平均通道差 / 255'],report.probes.map(r=>[
+ link(r.tag,path(r.detail)),r.headroom,sec(r.detail.sample_s),sec(r.detail.elapsed_s),gb(r.detail.gpu_card_peak_mib),pct(r.difference.changed/r.difference.pixels),num(r.difference.mae,4)]))
+}
+const receipt=(name,note)=>{
+ const p=el('p')
+ p.append(link(name,'../'+name+'/summary.json'),'　'+note)
+ $('runlog').append(p)
+}
+for(const trial of report.history||[])receipt(trial.name,trial.status+'　'+sec(trial.wall_s)+'　'+(trial.reason||'')+'　'+trial.finished.join(', '))
+receipt(all.cache,'文本与条件缓存')
+for(const j of all.jobs)receipt(j.run,j.status+' · '+sec(j.total_s))
+for(const k of [...arms,'N']){
+ const d=el('details'),p=report.plan.prompts[k]
+ d.append(el('summary',k+'　'+(labels[k]||'共享负面输入')+'　·　'+enc[k].tokens+' 个序列位置'),el('pre',typeof p==='string'?p:JSON.stringify(p,null,2)),link('原始文本节点','../'+all.cache+'/'+k+'.api.json'))
+ if(report.expected[k])d.append('　　 ',link('原生布局节点实际输出','../'+all.cache+'/'+k+'.native.json'))
+ $('promptGrid').append(d)
+}
+</script></body></html>

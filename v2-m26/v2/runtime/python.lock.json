@@ -1,0 +1,20 @@
+[
+  {
+    "name": "CPython 3.13.14 (Windows x86-64, embeddable)",
+    "license": "PSF-2.0 and included notices",
+    "source": "https://www.python.org/downloads/release/python-31314/",
+    "url": "https://www.python.org/ftp/python/3.13.14/python-3.13.14-embed-amd64.zip",
+    "sha256": "90b4e5b9898b72d744650524bff92377c367f44bd5fbd09e3148656c080ad907",
+    "bytes": 10964839,
+    "unpacked": 21260742
+  },
+  {
+    "name": "Pillow 12.1.1 (cp313 win_amd64)",
+    "license": "MIT-CMU and included notices",
+    "source": "https://pypi.org/pypi/pillow/12.1.1/json",
+    "url": "https://files.pythonhosted.org/packages/3f/eb/b0834ad8b583d7d9d42b80becff092082a1c3c156bb582590fcc973f1c7c/pillow-12.1.1-cp313-cp313-win_amd64.whl",
+    "sha256": "344cf1e3dab3be4b1fa08e449323d98a2a3f819ad20f4b22e77a0ede31f0faa1",
+    "bytes": 7040108,
+    "unpacked": 14608471
+  }
+]

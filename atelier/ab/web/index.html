@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: file:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file: 'unsafe-inline'; font-src 'self' file:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<title>晴汐与桃子 · 画室长测 01</title>
+<link rel="stylesheet" href="review/paper.css">
+</head>
+<body>
+<a href="#main" class="skip">跳到画面</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="#top"><i aria-hidden="true"></i><b>画室</b> <small>实作记录 &nbsp; 01</small></a>
+    <nav aria-label="目录">
+      <a href="#start">结果</a>
+      <a href="#angle">原墨</a>
+      <a href="#portrait">正脸</a>
+      <a href="#performance">桃子</a>
+      <a href="#transfer">晴汐</a>
+      <a href="#prop">书签</a>
+      <a href="#body">比例</a>
+      <a href="#log">记录</a>
+    </nav>
+    <button class="switch" id="reveal" aria-pressed="false">揭晓方法与复盘</button>
+  </div>
+</header>
+<div id="top"></div>
+<main id="main">
+  <section id="start" class="lead">
+    <p class="eyebrow">LCA ATELIER &nbsp; / &nbsp; 15 DEC 2026</p>
+    <div class="titleline">
+      <h1>抬眼时，<wbr>她还是她吗？</h1>
+      <div class="legend">本机离线研究　·　画室 A ＋ B<br>使用已有模型　·　未接入游戏</div>
+    </div>
+    <p class="sub" id="intro">先看画，再看方法。原图、同等预算的直接稿和画室尝试都留在页内。点画面可放大。</p>
+    <div class="decoded quickstart"><a href="showcase/five/five.html">五张工作稿 ↗</a><a href="#review-transfer-4">脸型修订</a><a href="#review-transfer-5">闭眼对照</a><a href="rehearsal/mix-01/rehearsal.html">亲手试演 ↗</a><a href="#review-transfer-10">缩图看戏</a><a href="#review-transfer-11">平面复用</a><a href="#review-prop-2">书签与松手</a><a href="layers/read-01/layers.html">拆开画面 ↗</a><a href="catalog.html">查找图稿 ↗</a></div>
+    <noscript>此页使用本地脚本切换图层。<a href="catalog.html">打开无需脚本的全部图稿</a>。</noscript>
+    <div id="opening"></div>
+    <div id="verdict" class="decoded"></div>
+  </section>
+  <div id="sections"></div>
+  <section id="log" class="log"></section>
+  <footer><a href="#top">回到开头 ↑</a><span>本页在本机打开，不向外发送图像或评阅。</span><a href="catalog.html">所有图稿与附件 ↗</a></footer>
+</main>
+<dialog id="light" aria-label="看大图">
+ <div class="toolrow">
+   <b id="lightlabel">大图</b>
+   <button data-act="prev" aria-label="上一张">←</button>
+   <button data-act="next" aria-label="下一张">→</button>
+   <button data-act="original" aria-pressed="false" aria-keyshortcuts="P" title="点击切换，或按住 P 键暂看原图" hidden>对照原图</button>
+   <button data-act="scale">原尺寸</button>
+   <a id="openfile" href="#" target="_blank" rel="noopener">打开原文件</a>
+   <button data-act="dismiss">关闭</button>
+ </div>
+ <div class="zoom-area"><img id="zoomed" alt=""></div>
+</dialog>
+<script type="application/json" id="record">__REPORT_DATA__</script>
+<script src="review/atelier.js"></script>
+</body>
+</html>
