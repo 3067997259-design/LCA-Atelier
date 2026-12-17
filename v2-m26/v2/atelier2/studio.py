@@ -476,7 +476,7 @@ class Studio:
         finally:
             self.publishing.release()
 
-    def _trial(self, params, *, estimate=False):
+    def _trial(self, params, *, estimate=False, on_accept=None):
         keys = ["flow", "rev", "request", "context", "sceneBody", "stopAt"]
         fields(params, keys if estimate else [*keys, "approval", "acceptCost", "acceptOutput", "quickRun"],
                ["flow", "rev"])
@@ -502,15 +502,15 @@ class Studio:
             bf = resolution["blockingFault"]
             fail(bf["error"], bf["code"], 409)
         if not bundle["lock"].get("providers"):
-            item = self.db.trial("preview", doc, bundle, body, resolution=resolution)
+            item = self.db.trial("preview", doc, bundle, body, resolution=resolution, on_accept=on_accept)
         else:
             mode = "step" if params.get("stopAt") is not None else "preview"
-            item = self.db.trial(mode, doc, bundle, body, permit=params, resolution=resolution)
+            item = self.db.trial(mode, doc, bundle, body, permit=params, resolution=resolution, on_accept=on_accept)
         self._schedule(item)
         return self._status(item)
 
-    def preview(self, params):
-        return self._trial(params)
+    def preview(self, params, *, on_accept=None):
+        return self._trial(params, on_accept=on_accept)
 
     def estimate(self, params):
         return self._trial(params, estimate=True)
