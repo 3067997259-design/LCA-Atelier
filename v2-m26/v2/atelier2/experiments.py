@@ -292,14 +292,13 @@ class ExperimentLab:
             raw = tx.execute("SELECT * FROM blind_reviews WHERE id=?", (rid,)).fetchone()
             check(raw is not None, "未找到该盲评会话", "not_found", 404)
             rev = _blind_row(self.db, raw)
-            if rev["status"] == "unblinded":
-                return self.get_blind(rid)
-            ballots = tx.execute("SELECT seat FROM blind_ballots WHERE review_id=?", (rid,)).fetchall()
-            check(len(ballots) >= 1, "至少需有一席完成投票后才能揭盲。", "vote_required", 409)
-            row = verified(self.db, "blind_reviews", raw)
-            payload = parse(row["payload"])
-            payload["unblindedAt"] = utc()
-            update(self.db, tx, "blind_reviews", row, status="unblinded", updated=utc(), payload=encode(payload))
+            if rev["status"] != "unblinded":
+                voted = {r[0] for r in tx.execute("SELECT seat FROM blind_ballots WHERE review_id=?", (rid,))}
+                check(set(rev["seats"]).issubset(voted), "需所有评审席位完成投票后才能揭盲。", "vote_required", 409)
+                row = verified(self.db, "blind_reviews", raw)
+                payload = parse(row["payload"])
+                payload["unblindedAt"] = utc()
+                update(self.db, tx, "blind_reviews", row, status="unblinded", updated=utc(), payload=encode(payload))
         return self.get_blind(rid)
 
     # ------------------------------------------------------------------
@@ -357,7 +356,9 @@ class ExperimentLab:
             item = self.db.item(rid, trace=True)
             actions = self.studio.providers.actions(rid)
             total_ms = sum(int(s.get("ms", 0)) for s in item.get("trace", []))
-            scores = entry.get("scores") or [75, 75]
+            scores = entry.get("scores")
+            if scores is None:
+                scores = []
             check(type(scores) is list and all(type(x) in (int, float) and 0 <= x <= 100 for x in scores),
                   "评分须为 0–100 数值列表")
             records.append({
@@ -398,7 +399,7 @@ class ExperimentLab:
         generated = len(records)
         deliverable = sum(1 for r in records if r["deliverable"])
         reviewed = sum(1 for r in records if r["scores"])
-        adopted = sum(1 for r in records if r["adopted"])
+        adopted = sum(1 for r in records if r["scores"] and r["adopted"])
         rejected = sum(1 for r in records if r["state"] == "rejected")
         unknown = sum(1 for r in records if r["state"] == "unknown")
         winner = None
@@ -466,47 +467,72 @@ class ExperimentLab:
         check(type(body) is dict and "request" in body, "批次意图须包含有效请求体")
         approvals = params.get("approvals") or []
         parent_id = uid()
-        child_runs = []
-        sub_keys = []
-        for idx in range(1, count + 1):
-            sub_key = f"batch.{parent_id[:12]}.c{idx}"
-            sub_keys.append(sub_key)
+        check(type(approvals) is list, "批次授权须为列表。")
+        sub_keys = [f"batch.{parent_id[:12]}.c{idx}" for idx in range(1, count + 1)]
+        now = utc()
+        payload = {
+            "name": name, "flow": doc["id"], "rev": doc["rev"],
+            "intentHash": digest(body), "count": count, "maxParallel": max_parallel,
+            "parentBudgetCap": budget_cap, "subKeys": sub_keys, "childRuns": [],
+            "decision": "pending", "boundary": "仅支持作者受控实验批排，公开 /v1/renders 仍严格保持每单一张交付图。",
+        }
+        with self.db.tx() as tx:
+            store(self.db, tx, "experiments", dict(
+                id=parent_id, created=now, updated=now, kind="batch", status="submitting", payload=encode(payload)
+            ))
+
+        def link_child(tx, item):
+            raw = tx.execute("SELECT * FROM experiments WHERE id=?", (parent_id,)).fetchone()
+            row = verified(self.db, "experiments", raw)
+            check(row["status"] == "submitting", "批次已停止接单。", "settled", 409)
+            current = parse(row["payload"])
+            current["childRuns"].append(item["id"])
+            update(self.db, tx, "experiments", row, updated=utc(), payload=encode(current))
+
+        failure = None
+        for idx in range(count):
             trial_params: dict[str, Any] = {
-                "flow": doc["id"], "rev": doc["rev"],
-                "request": body["request"],
+                "flow": doc["id"], "rev": doc["rev"], "request": body["request"],
             }
             if "schema" in body:
                 trial_params["sceneBody"] = body
             elif "context" in body:
                 trial_params["context"] = body["context"]
-            if idx - 1 < len(approvals) and approvals[idx - 1]:
-                trial_params["approval"] = approvals[idx - 1]
+            if idx < len(approvals) and approvals[idx]:
+                trial_params["approval"] = approvals[idx]
             elif params.get("quickRun"):
                 trial_params["quickRun"] = True
-            res = self.studio.preview(trial_params)
-            child_runs.append(res["id"])
+            try:
+                self.studio.preview(trial_params, on_accept=link_child)
+            except Fault as err:
+                failure = {"slot": idx + 1, "code": err.code, "error": err.body.get("error", "子单提交未完成")}
+                break
 
-        now = utc()
-        payload = {
-            "name": name, "flow": doc["id"], "rev": doc["rev"],
-            "intentHash": digest(body), "count": count, "maxParallel": max_parallel,
-            "parentBudgetCap": budget_cap, "subKeys": sub_keys, "childRuns": child_runs,
-            "decision": "pending", "boundary": "仅支持作者受控实验批排，公开 /v1/renders 仍严格保持每单一张交付图。",
-        }
         with self.db.tx() as tx:
-            store(self.db, tx, "experiments", dict(
-                id=parent_id, created=now, updated=now, kind="batch", status="running", payload=encode(payload)
-            ))
+            raw = tx.execute("SELECT * FROM experiments WHERE id=?", (parent_id,)).fetchone()
+            row = verified(self.db, "experiments", raw)
+            if row["status"] == "submitting":
+                current = parse(row["payload"])
+                status = "running"
+                if failure is not None:
+                    current["submissionError"] = failure
+                    status = "partial" if current["childRuns"] else "failed"
+                update(self.db, tx, "experiments", row, status=status, updated=utc(), payload=encode(current))
         return self.get_experiment(parent_id)
 
     def cancel_batch(self, params: dict) -> dict:
         fields(params, ["id"], ["id"])
         eid = params["id"]
         check(type(eid) is str and RUN_ID.fullmatch(eid), "批次 ID 无效")
-        exp = self.get_experiment(eid)
-        check(exp["kind"] == "batch", "仅多候选批次支持取消子单")
+        with self.db.tx() as tx:
+            raw = tx.execute("SELECT * FROM experiments WHERE id=?", (eid,)).fetchone()
+            check(raw is not None, "未找到批次", "not_found", 404)
+            row = verified(self.db, "experiments", raw)
+            check(row["kind"] == "batch", "仅多候选批次支持取消子单")
+            children = parse(row["payload"])["childRuns"]
+            update(self.db, tx, "experiments", row, status="cancelled", updated=utc())
         cancelled = []
-        for cid in exp["childRuns"]:
+        for cid in children:
             try:
                 self.studio.providers.control({"op": "cancel", "id": cid, "note": "batch_cancel"})
                 cancelled.append(cid)
