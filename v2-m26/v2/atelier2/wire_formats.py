@@ -19,7 +19,7 @@ MAX_B64 = 4 * ((MAX_IMAGE + 2) // 3)
 MAX_TEXT_BODY = 512 * 1024
 MAX_IMAGE_BODY = MAX_B64 + 1024 * 1024
 MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
-ROUTES = {"image": "images/generations", "text": "chat/completions", "edit": "images/edits", "catalog": "models"}
+ROUTES = {"image": "images/generations", "text": "chat/completions", "judge": "chat/completions", "edit": "images/edits", "catalog": "models"}
 _UNSAFE_TEXT = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
 _PARAM = re.compile(r"^[A-Za-z0-9x:._-]{1,32}$")
 _SECRET = re.compile(
@@ -130,7 +130,7 @@ def looks_like_key(value):
 
 
 def prepare_fields(base, kind, model, prompt, size, quality, system, refs):
-    if type(kind) is not str or kind not in ("image", "text", "edit"):
+    if type(kind) is not str or kind not in ("image", "text", "edit", "judge"):
         raise TransportError("provider_kind", "不支持的调用类型。")
     if (type(model) is not str or not 0 < len(model) <= 256 or model != model.strip()
             or not model.isprintable() or looks_like_key(model)):
@@ -140,15 +140,15 @@ def prepare_fields(base, kind, model, prompt, size, quality, system, refs):
     if (size and (type(size) is not str or not _PARAM.fullmatch(size))) or (
             quality and (type(quality) is not str or not _PARAM.fullmatch(quality))):
         raise TransportError("provider_parameters", "尺寸或质量参数格式无效。")
-    if (kind == "text" and (size or quality)) or (kind != "text" and system):
+    if (kind in ("text", "judge") and (size or quality)) or (kind not in ("text", "judge") and system):
         raise TransportError("provider_parameters", "参数与当前操作类型不匹配。")
-    if type(refs) not in (tuple, list) or (kind != "edit" and refs):
-        raise TransportError("provider_refs", "只有参考图编辑支持附带图片。")
+    if type(refs) not in (tuple, list) or (kind not in ("edit", "judge") and refs):
+        raise TransportError("provider_refs", "只有参考图编辑或视觉评审支持附带图片。")
     refs = tuple(refs)
-    if kind == "edit":
+    if kind in ("edit", "judge"):
         if (not 1 <= len(refs) <= 8 or not all(type(p) is bytes for p in refs)
                 or sum(map(len, refs)) > 2 * MAX_IMAGE or not all(_decode(p, png_only=True) for p in refs)):
-            raise TransportError("provider_refs", "参考图需为 1–8 张有效 PNG。")
+            raise TransportError("provider_refs", "附带图片需为 1–8 张有效 PNG。")
     obj = dict(base=base, url=base + "/" + ROUTES[kind], kind=kind, model=model,
                prompt=prompt, size=size, quality=quality, system=system, refs=refs)
     obj["digest"] = digest(dict(obj, protocol="openai.v1.single.1", refs=[sha(p) for p in refs]))
@@ -166,6 +166,16 @@ def encode_body(obj):
         if obj["system"]:
             messages.append({"role": "system", "content": obj["system"]})
         messages.append({"role": "user", "content": obj["prompt"]})
+        fields = dict(model=obj["model"], messages=messages)
+    elif obj["kind"] == "judge":
+        messages = []
+        if obj["system"]:
+            messages.append({"role": "system", "content": obj["system"]})
+        content = [{"type": "text", "text": obj["prompt"]}]
+        for raw_png in obj["refs"]:
+            b64 = base64.b64encode(raw_png).decode("ascii")
+            content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
+        messages.append({"role": "user", "content": content})
         fields = dict(model=obj["model"], messages=messages)
     else:
         fields = dict(model=obj["model"], prompt=obj["prompt"], n=1)
@@ -279,7 +289,7 @@ def decode_body(raw, kind, size, key):
         safe_msg = msg[:160] if isinstance(msg, str) and not _echo(msg, key) else ""
         _unknown("provider_json", f"服务返回错误：{safe_msg}" if safe_msg else "服务返回了错误响应。")
     result = {"usage": _usage(data.get("usage"))}
-    if kind == "text":
+    if kind in ("text", "judge"):
         choice = _single(data, "choices")
         msg = choice.get("message")
         if (type(msg) is not dict or msg.get("role") != "assistant"

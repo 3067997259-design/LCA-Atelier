@@ -129,6 +129,7 @@ class Execution:
         self.stop = self.providers.stop_at(self.run) if item["mode"] == "step" else None
         self.lock = item["bundle"]["lock"]
         self.graph = item["bundle"]["graph"]
+        self.order_resolution = item.get("orderResolution")
         self.nodes = {n["id"]: n for n in self.graph["nodes"]}
         self.types = bindings((n["type"] for n in self.nodes.values() if n["type"] in TYPES),
                               nodes=self.nodes.values())
@@ -218,7 +219,7 @@ class Execution:
         return response
 
     def execute(self):
-        budget = 90 + sum(spec["timeout"] + 10 for spec in self.lock.get("providers", {}).values())
+        budget = 300 + sum(spec["timeout"] + 10 for spec in self.lock.get("providers", {}).values())
         try:
             receipt = bridge.run_graph(self.graph, self.types, self.callback, job_id=self.job,
                                        workflow_id=self.item["flow"], timeout=min(budget, 3600))
@@ -249,6 +250,10 @@ def execute(item, archive, startup, event=lambda kind, step: None, *, parent=Non
         check_bundle(item["bundle"], startup=startup)
         if item["bundle"]["lock"].get("frozen"):
             archive.providers.check_frozen(item["bundle"])
+        if item.get("orderResolution") and not item["bundle"]["lock"].get("providers"):
+            from . import semantics
+            with archive.providers.db.tx(False) as tx:
+                semantics.check_live_revocations(archive.providers.db, tx, item["orderResolution"], [], archive=archive)
         if item["bundle"]["lock"].get("providers"):
             archive.providers.preflight(item)
     return Execution(item, archive, event).execute()

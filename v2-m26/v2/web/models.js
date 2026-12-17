@@ -61,9 +61,9 @@ export function enabledModels(reg, kind) {
 }
 
 function proxyText(c, sysProxy) {
-  const mode = c.proxyMode || (c.proxyPort ? 'manual' : 'auto');
+  const mode = c.proxyMode || (c.proxyPort ? 'manual' : 'direct');
   if (mode === 'direct') return '直连';
-  if (mode === 'manual') return `手动代理 ${c.proxyHost || '127.0.0.1'}:${c.proxyPort}`;
+  if (mode === 'manual') return `显式代理 ${c.proxyHost || '127.0.0.1'}:${c.proxyPort}`;
   return sysProxy?.detected ? `系统代理 ${sysProxy.label}` : '跟随系统（直连）';
 }
 
@@ -90,9 +90,12 @@ function providersTab(reg) {
   const cards = reg.connections.map(c => {
     const ms = reg.models.filter(m => m.connection === c.id);
     const active = ms.filter(m => m.enabled);
+    const jPerm = (reg.judge_permissions || []).find(p => p.connection === c.id);
+    const judgeOk = !!(jPerm && jPerm.enabled);
     return `<article class="cfg-item">
       <div class="inline"><strong>${esc(c.name)}</strong>
-        <span class="tag ${c.enabled && c.configured ? 'green' : 'warn'}">${icon(c.enabled && c.configured ? 'check' : 'warn', 11)}${c.enabled && c.configured ? '可用' : '需配置'}</span></div>
+        <span class="tag ${c.enabled && c.configured ? 'green' : 'warn'}">${icon(c.enabled && c.configured ? 'check' : 'warn', 11)}${c.enabled && c.configured ? '可用' : '需配置'}</span>
+        ${judgeOk ? '<span class="tag cyan">视觉评审已授权</span>' : ''}</div>
       <code>${esc(c.base)}</code>
       <small>${protocolName(c)} · ${esc(proxyText(c, proxy))}</small>
       <div class="model-chips">${active.length ? active.map(m =>
@@ -104,6 +107,7 @@ function providersTab(reg) {
         ${btn('model-sync-open', '拉取模型', 'soft mini', `data-id="${c.id}"`, 'refresh')}
         ${btn('model-edit-conn', '编辑', 'plain mini', `data-id="${c.id}"`, 'pen')}
         ${btn('model-add-manual', '手填模型', 'plain mini', `data-id="${c.id}"`, 'add')}
+        ${btn('model-judge-perm', judgeOk ? '撤销评审许可' : '授权视觉评审', 'plain mini', `data-id="${c.id}" data-next="${!judgeOk}"`)}
         ${btn('model-toggle', c.enabled ? '停用' : '启用', c.enabled ? 'plain mini danger-text' : 'plain mini', `data-kind="connection" data-id="${c.id}"`)}
       </footer></article>`;
   }).join('');
@@ -189,7 +193,7 @@ export async function manage(ui, tabName = 'providers') {
   ];
   modal('模型与设置', `<div class="models-grid"><aside>
     ${items.map(([id, label, g]) => btn('manage', label, 'cfg-tab ' + (id === tabName ? 'on' : ''), `data-kind="${id}"`, g)).join('')}
-    <div class="aside-meta">Atelier 2.5<br>${reg.test ? '隔离测试环境' : '本机运行'}</div></aside>
+    <div class="aside-meta">Atelier 2.6<br>${reg.test ? '隔离测试环境' : '本机运行'}</div></aside>
     <div class="cfg-panel">${content}</div></div>`, '', null, 'provider-manager');
   const saveBtn = $('savePrefsBtn');
   if (saveBtn) {
@@ -218,7 +222,7 @@ function providerEditor(ui, existingId = null) {
   const old = existingId ? ref(reg.connections, existingId) : null;
   const proto = old?.protocol || google;
   const defaultBase = reg.test ? '' : (old?.base || reg.definitions[proto].base);
-  const proxyMode = old?.proxyMode || (old?.proxyPort ? 'manual' : 'auto');
+  const proxyMode = old?.proxyMode || (old?.proxyPort ? 'manual' : 'direct');
   const sysProxy = reg.proxy || {};
 
   let fetchedModels = [];
@@ -241,12 +245,15 @@ function providerEditor(ui, existingId = null) {
         placeholder="${old?.configured ? '已加密保存，输入新值可替换' : '粘贴你的 API Key'}">`)}
     <small class="cfg-sub">API Key 仅在本机加密保存。</small>
     <div class="cfg-pair" style="margin-top:8px">
-      ${choice('proxyMode', '网络代理', [
-        ['auto', sysProxy.detected ? `跟随系统代理 (${sysProxy.label})` : '跟随系统代理（当前直连）'],
-        ['manual', '手动指定代理'],
-        ['direct', '强制直连'],
-      ], proxyMode)}
+      ${choice('proxyMode', '网络代理（默认直连，不自动继承）', [
+        ['direct', '直连（默认）'],
+        ['manual', '显式本机代理'],
+      ], proxyMode === 'auto' ? 'direct' : proxyMode)}
       ${input('timeout', '超时（秒）', old?.timeout ?? 180, 'type="number" min="5" max="600" required')}
+    </div>
+    <div class="inline" style="margin:6px 0">
+      <button type="button" class="soft mini" id="fillSysProxyBtn">${icon('globe', 14)}一键读取系统代理</button>
+      <small id="sysProxyHint">${sysProxy.detected ? `检测到系统代理 ${esc(sysProxy.label)}` : '当前未检测到系统代理'}</small>
     </div>
     <div id="manualProxyBox" class="cfg-pair" ${proxyMode === 'manual' ? '' : 'hidden'}>
       ${input('proxyHost', '代理地址', old?.proxyHost || '127.0.0.1', 'maxlength="120"')}
@@ -301,6 +308,20 @@ function providerEditor(ui, existingId = null) {
   const form = $('modalForm');
   const f = n => form.elements.namedItem(n);
   f('proxyMode').onchange = () => { $('manualProxyBox').hidden = f('proxyMode').value !== 'manual'; };
+  $('fillSysProxyBtn').onclick = async () => {
+    const info = await request('/api/proxy/detect');
+    if (info?.detected && info.port) {
+      f('proxyMode').value = 'manual';
+      $('manualProxyBox').hidden = false;
+      f('proxyHost').value = info.host || '127.0.0.1';
+      f('proxyPort').value = String(info.port);
+      $('sysProxyHint').textContent = `已显式填入 ${info.host}:${info.port}`;
+      toast(`已填入代理 ${info.host}:${info.port}`);
+    } else {
+      $('sysProxyHint').textContent = '未检测到本机系统代理，保持直连';
+      toast('未检测到系统代理', true);
+    }
+  };
   f('protocol').onchange = () => {
     if (!old && !reg.test) {
       f('base').value = reg.definitions[f('protocol').value].base;
@@ -628,6 +649,14 @@ export async function handle(ui, name, el) {
   if (name === 'material-new-ver') return materialEditor(ui, id);
   if (name === 'skill-edit') return skillEditor(ui, id || null);
   if (name === 'model-skill-history') return skillHistory(ui, ref(s.reg.skills, id));
+  if (name === 'model-judge-perm') {
+    const next = el.dataset.next === 'true';
+    await request('/api/provider/change', {
+      kind: 'judge_permission', connection: id, enabled: next, allowCandidates: true, allowReferences: false,
+    });
+    toast(next ? '已授权该服务商接收匿名候选图评审' : '已撤销视觉评审许可');
+    return manage(ui, 'providers');
+  }
   if (name === 'model-toggle') {
     const old = ref(s.reg[kind + 's'], id);
     await request('/api/provider/change', {kind, id, rev: old.rev, enabled: !old.enabled});

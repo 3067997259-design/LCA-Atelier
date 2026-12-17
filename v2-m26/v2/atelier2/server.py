@@ -9,8 +9,8 @@ import socket
 import threading
 import time
 
-from . import media
-from .common import (PRODUCT, Fault, atomic, check, encode, fail, fields, parse,
+from . import media, scene_contract
+from .common import (LEGACY_PORTS, PRODUCT, Fault, atomic, check, encode, fail, fields, parse,
                      plain, utc)
 from .identity import Exclusive, Identity
 from .studio import Studio
@@ -24,6 +24,7 @@ STATIC = {
     "/canvas.js": "text/javascript; charset=utf-8",
     "/icons.js": "text/javascript; charset=utf-8",
     "/views.js": "text/javascript; charset=utf-8",
+    "/semantic.js": "text/javascript; charset=utf-8",
     "/mark.svg": "image/svg+xml",
 }
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -33,15 +34,30 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
 # Public callers keep a stable status and machine code. Author exceptions can
 # also contain the label of a private reference, node ids and local filenames.
 PUBLIC_ERRORS = {
-    "key_conflict": "这个幂等键已用于不同的请求，请核对原文和上下文。",
+    "key_conflict": "同键异文。",
     "invalid_key": "请提供合法的 Idempotency-Key。",
     "not_found": "没有该公共记录或入口。",
+    "order_not_found": "未找到原单。",
     "not_ready": "该单尚无可交付成品。",
+    "no_release": "当前尚无已发布的入口。",
+    "target_changed": "入口已改变。",
+    "schema_unavailable": "当前发布版本不支持该请求格式。",
+    "asset_unavailable": "本单必需的场景资产未登记、已停用或不在发布允许范围内。",
+    "material_denied": "本单所需参考图缺少有效外发许可。",
+    "unsupported_schema": "不支持的请求格式版本。",
+    "bad_scene": "场景请求结构、字段或视角不变量无效。",
+    "bad_text": "请核对文字、长度和行数。",
+    "extra_field": "请求包含未开放字段。",
+    "bad_json": "只接受无 BOM、无重复键的有效 UTF-8 JSON。",
+    "bad_length": "请求长度无效或超过上限。",
+    "bad_content": "请求内容类型无效。",
     "concurrency": "当前并发已满，本次未接单。",
-    "budget": "当前可用次数不足，请联系画室作者。",
+    "budget": "画室授权额度不足。",
     "unauthorized": "请核对本机调用身份。",
     "forbidden": "该身份没有访问权限。",
-    "bad_text": "请核对文字、长度和行数。",
+    "file_missing": "原件缺失，请核对记录与备份。",
+    "file_mismatch": "原件摘要不符，请核对备份。",
+    "intake": "受理状态待核对。",
 }
 
 
@@ -131,6 +147,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if form:
             check(re.fullmatch(rb"ticket=[A-Za-z0-9_-]{43}", raw), "启动页无效，请重新双击启动。", "expired", 401)
             return raw[7:].decode("ascii")
+        check(not raw.startswith(b"\xef\xbb\xbf"), "不接受 UTF-8 BOM", "bad_json")
         body = parse(raw)
         check(type(body) is dict, "请求正文必须为 JSON 对象", "bad_json")
         return body
@@ -166,7 +183,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/health" and not post:
             check(not query or re.fullmatch("challenge=[0-9a-f]{48}", query), "请检查服务验证参数")
             return self.reply(200, s.auth.info(query[10:] if query else None), keep=True)
-        check(not query, "此接口不接受查询参数")
+        allow_query = (not post and path == "/api/semantic/overview")
+        check(not query or allow_query, "此接口不接受查询参数")
         if not post and path == "/":
             return self._index()
         if not post and path in STATIC:
@@ -183,9 +201,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         app = s.app
         if path.startswith("/v1/"):
             check(actor == "render", "请使用本机调用身份", "forbidden", 403)
+            if not post and path == "/v1/capabilities":
+                return self.reply(200, app.capabilities())
             if post and path == "/v1/renders":
                 code, result = app.render(self._header("Idempotency-Key"), self._body())
                 return self.reply(code, result)
+            if post and path == "/v1/renders/lookup":
+                return self.reply(200, app.lookup(self._header("Idempotency-Key"), self._body()))
             if not post and (m := re.fullmatch(r"/v1/renders/([0-9a-f]{32})(/image)?", path)):
                 if m[2]:
                     return self.reply(200, app.image(m[1], public=True), "image/png")
@@ -206,13 +228,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(202 if path in ("/api/preview", "/api/fork") else 200, result)
         if m := re.fullmatch(r"/api/runs/([a-f0-9]{32})/(?:image|artifacts/([0-9a-f]{64}))", path):
             return self.reply(200, app.image(m[1], fingerprint=m[2]), "image/png")
+        if m := re.fullmatch(r"/api/blind/([0-9a-f]{32})/image/([ABC])", path):
+            return self.reply(200, app.experiments.blind_image(m[1], m[2]), "image/png")
         if m := re.fullmatch(r"/api/assets/([a-z0-9-]+)", path):
             return self.reply(200, media.material(m[1])[0], "image/png")
         if m := re.fullmatch(r"/api/materials/([a-zA-Z][a-zA-Z0-9_-]{0,47})/([1-9][0-9]{0,8})", path):
             return self.reply(200, app.providers.fetch_material(m[1], int(m[2])), "image/png")
         if m := re.fullmatch(r"/api/originals/([a-f0-9]{32})", path):
             return self.reply(200, *app.providers.original(m[1]))
-        return self.reply(200, app.author_get(path))
+        return self.reply(200, app.author_get(path, query))
 
     def do_GET(self):
         try:
@@ -253,7 +277,7 @@ def retire_descriptor(path, discovery):
 
 
 def serve(home, preferred):
-    check(preferred not in (18740, 18840, 18940), "请勿使用旧画室端口。", "legacy_port", 409)
+    check(preferred not in LEGACY_PORTS, "请勿使用旧画室端口。", "legacy_port", 409)
     with Exclusive(home):
         auth = Identity(home)
         auth.clear_pages()
@@ -265,7 +289,7 @@ def serve(home, preferred):
             server = Server(("127.0.0.1", 0), Handler)
         path = home / "instance.json"
         with server:
-            check(server.server_port not in (18740, 18840, 18940), "系统分配了旧画室保留端口，请重新启动。", "legacy_port", 409)
+            check(server.server_port not in LEGACY_PORTS, "系统分配了旧画室保留端口，请重新启动。", "legacy_port", 409)
             server.auth = auth
             app = server.app = Studio(home, auth.stamp)
             try:

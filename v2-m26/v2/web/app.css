@@ -724,3 +724,29 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *:before, *:after { animation-duration: .01ms !important; transition: none !important; }
 }
+
+/* M2.6 / M2.7 Triple-encoded new ports & Semantic / Blind UI */
+.port[data-kind="scene"] > span {
+  background: #56d4c8; border-color: #c8faf4; border-radius: 3px;
+  clip-path: polygon(25% 4%, 75% 4%, 98% 50%, 75% 96%, 25% 96%, 2% 50%);
+}
+.port[data-kind="refs"] > span {
+  background: #f4b35a; border-color: #fff2d6; border-radius: 3px;
+  box-shadow: inset 0 0 0 2px var(--bg);
+}
+.sem-grid { display: grid; gap: 10px; }
+.sem-card {
+  background: var(--card); border: 1px solid var(--stroke); border-radius: 10px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;
+}
+.bind-list { display: grid; gap: 6px; margin-top: 4px; }
+.bind-row {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px;
+  background: var(--well); border: 1px solid var(--stroke); border-radius: 8px;
+}
+.bind-thumb { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; flex: none; background: var(--chrome); }
+.bind-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.resolve-box { margin-top: 10px; padding: 10px 12px; background: var(--well); border: 1px solid var(--stroke); border-radius: 10px; }
+.scope-diff { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--stroke); }
+.blind-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 10px; }
+.blind-img { width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; background: var(--well); }

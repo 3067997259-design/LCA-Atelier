@@ -1,4 +1,4 @@
-"""Independent Windows client for Atelier's public loopback API. Standard library only."""
+"""Independent Windows client for Atelier's public loopback API (M3.0 RC1). Standard library only."""
 
 import argparse
 import ctypes as ct
@@ -19,16 +19,34 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 RENDER = "/v1/renders"
+CAPS = "/v1/capabilities"
+LOOKUP = "/v1/renders/lookup"
+SCENE_SCHEMA = "lca.scene/1"
 JOB = re.compile(r"[0-9a-f]{32}")
 KEY = re.compile(r"[a-zA-Z0-9._:-]{1,96}")
+EXT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,95}")
+WORKSPACE_ID = re.compile(r"[0-9a-f]{32}")
+RELEASE_ID = re.compile(r"V[1-9][0-9]{0,9}")
 STATES = {"queued", "running", "delivered", "failed", "unknown", "rejected"}
+LEGACY_PORTS = (18740, 18840, 18940, 18950)
 MAX_BODY = 512 * 1024
-MAX_PNG = 24 * 1024 * 1024
-MAX_SIDE = 4352
+MAX_PNG = 16 * 1024 * 1024
+MAX_SIDE = 3200
 UNSAFE_TEXT = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
+UNSAFE_LINE = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
+RESERVED = {"constructor", "prototype", "toString", "valueOf", "hasOwnProperty", "then",
+            "isPrototypeOf", "propertyIsEnumerable", "toLocaleString"}
 REASONS = {
     "legacy_release": "当前发布来自旧版。请在新版画室预演并重新发布。旧单仍可用原键或运行号复领。",
-    "key_conflict": "这个幂等键已有不同正文。请核对原文和上下文，不要换键补投。",
+    "key_conflict": "这个幂等键已有不同正文。请核对原文，不要换键补投。",
+    "order_not_found": "只读核对未找到原单。请勿自动补投。",
+    "target_changed": "入口已改变（workspace_id/release/epoch/mode 不匹配）。已停在本地，未下单。",
+    "schema_unavailable": "当前发布版本不支持 lca.scene/1 场景格式，不会静默降级。",
+    "asset_unavailable": "本单必需的场景资产缺失、未授权或不在发布允许范围内。",
+    "unsupported_schema": "不支持的场景请求版本。",
+    "bad_scene": "场景结构、人物、观察者或目标字段格式无效。",
+    "bad_text": "请求文字长度、行数或控制字符不符合约定。",
+    "extra_field": "请求包含未开放的字段。",
     "not_authorized": "当前发布未获授权、授权过期或已撤销。请联系画室作者核对。",
     "disabled": "当前发布所需的连接或授权已变化。请联系画室作者重新核对。",
     "no_key": "画室尚未完成连接配置。请由画室作者在本机检查。",
@@ -44,13 +62,14 @@ REASONS = {
     "material_missing": "缺少精确参考，已停止。请在画室查看运行记录。",
     "asset_version": "指定参考版本不可用，请核对上下文。",
     "asset_role": "场景或人物与允许的参考不符，请核对上下文。",
+    "intake": "受理状态待核对，请保留原键与原正文，切勿换键补投。",
 }
 
 
 class Problem(Exception):
-    def __init__(self, status, code, message, http=None):
+    def __init__(self, status, code, message, http=None, cause=None):
         super().__init__(message)
-        self.status, self.code, self.http = status, code, http
+        self.status, self.code, self.http, self.cause = status, code, http, cause
 
 
 def _unique(pairs):
@@ -64,8 +83,10 @@ def _invalid(_):
     raise ValueError("invalid number")
 
 
-def json_object(raw):
-    obj = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique, parse_constant=_invalid)
+def json_object(raw, *, allow_bom=False):
+    if not allow_bom and raw.startswith(b"\xef\xbb\xbf"):
+        raise ValueError("UTF-8 BOM rejected")
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_invalid)
     if not isinstance(obj, dict):
         raise ValueError("expected JSON object")
     return obj
@@ -87,7 +108,7 @@ def local_path(value):
 
 def legacy_home(path):
     return any(path.is_relative_to(parent / "data" / "atelier-v2")
-               for parent in (ROOT.parent, ROOT.parent / "v2-m2", ROOT.parent / "v2-m24"))
+               for parent in (ROOT.parent, ROOT.parent / "v2-m2", ROOT.parent / "v2-m24", ROOT.parent / "v2-m25"))
 
 
 def home_dir():
@@ -99,9 +120,9 @@ def home_dir():
         raise Problem(2, "path", "无效的本机画室工作区。")
     if legacy_home(home.resolve()):
         raise Problem(2, "legacy_home", "客户端不能直接连接旧版工作区。")
-    if any((home / k).exists() for k in ("instance.json", "atelier.sqlite", "workspace.json", "credentials")):
-        marker = local_path(home / "edition.m25")
-        if not marker.is_file() or marker.stat().st_size != 15 or marker.read_bytes() != b"atelier-m25-v1\n":
+    if any((home / k).exists() for k in ("instance.json", "atelier.sqlite", "workspace.json", "credentials", "edition.m25")):
+        marker = local_path(home / "edition.m26")
+        if not marker.is_file() or marker.stat().st_size != 15 or marker.read_bytes() != b"atelier-m26-v1\n":
             raise Problem(2, "legacy_home", "工作区版本标记不符。")
     return home
 
@@ -114,7 +135,7 @@ def render_identity(home):
     try:
         with local_path(home / "instance.json").open("rb") as fp:
             port = json_object(fp.read(16384))["port"]
-        if type(port) is not int or not 1024 <= port <= 65535 or port in (18740, 18840, 18940):
+        if type(port) is not int or not 1024 <= port <= 65535 or port in LEGACY_PORTS:
             raise ValueError
     except (OSError, KeyError, ValueError, RecursionError):
         raise Problem(3, "offline", "找不到运行中的画室。请先双击 Start-Atelier.cmd。") from None
@@ -191,7 +212,7 @@ class Client:
         self.port, self._token = render_identity(home)
         self.deadline = deadline
 
-    def get_or_submit(self, path, *, body=None, key=None, image=False):
+    def get_or_submit(self, path, *, body=None, key=None, image=False, expect_statuses=None):
         conn = authenticated_connection(self.port, self._token, self.deadline)
         try:
             headers = {"Authorization": b"Bearer " + self._token, "Connection": "close"}
@@ -202,8 +223,8 @@ class Client:
             status, mime, data = read_response(conn, self.deadline, image=image)
         finally:
             conn.close()
-        if status not in ((200, 202) if body is not None else (200,)):
-            # Error payloads are not safe to echo. Match only known public error codes.
+        ok_codes = expect_statuses or ((200, 202) if body is not None else (200,))
+        if status not in ok_codes:
             try:
                 code = json_object(data).get("code") if mime == "application/json" else None
             except (ValueError, RecursionError):
@@ -211,17 +232,18 @@ class Client:
             msg = {
                 401: "本机调用身份无效。请用同一 Windows 用户运行诊断。",
                 403: "没有权利访问这个入口。",
-                404: "找不到对应的运行或图片。",
+                404: "找不到对应的运行、入口或原单。",
                 409: ("请在画室核对原单和当前发布状态。" if body is not None
                       else "当前没有可交付的原图。请在画室运行记录中核对。"),
                 410: "旧单原图已不可用，请在画室检查文件。",
-                422: "请求格式不符，请检查文字、上下文和请求键。",
+                422: "请求格式不符，请检查场景结构、文字与请求键。",
                 429: "当前额度或并发名额不足。请核对授权和原单，客户端不会补投。",
                 503: "画室暂不可用。请核对是否已经受理，不要换键重投。",
             }.get(status, "访问失败，请在画室中查看运行记录。")
-            if isinstance(code, str):
-                msg = REASONS.get(code, msg)
-            raise Problem(4, f"http_{status}", f"HTTP {status}　{msg}", status)
+            cause = code if (isinstance(code, str) and code in REASONS) else None
+            if cause:
+                msg = REASONS[cause]
+            raise Problem(4, f"http_{status}", f"HTTP {status}　{msg}", status, cause=cause)
         if image and mime == "image/png":
             return status, data
         if not image and mime == "application/json":
@@ -232,22 +254,56 @@ class Client:
         raise Problem(7, "format", "收到非预期格式。未保存图片。")
 
 
-def check_job(job, receipt):
+def check_target_obj(t):
+    if (type(t) is not dict or set(t) != {"workspace_id", "release", "epoch", "mode"}
+            or type(t["workspace_id"]) is not str or not WORKSPACE_ID.fullmatch(t["workspace_id"])
+            or type(t["release"]) is not str or not RELEASE_ID.fullmatch(t["release"])
+            or type(t["epoch"]) is not int or not 1 <= t["epoch"] <= 2_147_483_647
+            or t["mode"] not in ("local", "external")):
+        raise ValueError("bad target")
+
+
+def check_capabilities(caps):
+    try:
+        if (type(caps) is not dict or caps.get("protocol") != "atelier.render/1"
+                or caps.get("workflow") != "lca-scene"
+                or type(caps.get("schemas")) is not list
+                or not all(isinstance(s, str) for s in caps["schemas"])):
+            raise ValueError
+        check_target_obj(caps.get("target"))
+    except ValueError:
+        raise Problem(7, "format", "能力响应格式不符合 RC1 约定。") from None
+
+
+def check_job(job, receipt, *, expected_scene=False, expected_target=None):
     job_id = job.get("id")
     release = job.get("release")
     state = job.get("state")
     if not (isinstance(job_id, str) and JOB.fullmatch(job_id)
-            and isinstance(release, str) and re.fullmatch(r"V[1-9][0-9]*", release)
+            and isinstance(release, str) and RELEASE_ID.fullmatch(release)
             and isinstance(state, str) and state in STATES
             and job_id == receipt.get("id", job_id) and release == receipt.get("release", release)
             and job.get("status_url") == f"{RENDER}/{job_id}"
-            and job.get("image_url") == f"{RENDER}/{job_id}/image"):
+            and job.get("image_url") == f"{RENDER}/{job_id}/image"
+            and job.get("can_retry") is False):
         raise Problem(7, "job", "返回的运行号、版本、状态或地址不一致。已停止领取。")
+    if expected_scene or job.get("schema") == SCENE_SCHEMA:
+        try:
+            if job.get("schema") != SCENE_SCHEMA:
+                raise ValueError
+            check_target_obj(job.get("target"))
+            if job["target"]["release"] != release:
+                raise ValueError
+            if expected_target is not None and job["target"] != expected_target:
+                raise ValueError
+        except ValueError:
+            raise Problem(7, "job", "场景单回执中的 schema 或 target 与原单不一致。") from None
+        receipt["job"] = job
     receipt.update(id=job_id, release=release, state=state)
 
 
 def verify_png(job, raw):
-    """Verify receipt, PNG container, dimensions, and the bounded RGB(A) pixel stream."""
+    """Verify receipt, PNG container, dimensions (<=3200px, <=16 MiB), and bounded RGB(A) pixel stream."""
     width, height = job.get("width"), job.get("height")
     digest = hashlib.sha256(raw).hexdigest()
     bad = Problem(7, "integrity", "原图格式、尺寸或 SHA-256 不符，未保存。")
@@ -260,10 +316,10 @@ def verify_png(job, raw):
         raise bad
     pos, packed, ended = 8, bytearray(), False
     while pos + 12 <= len(raw):
-        size = int.from_bytes(raw[pos:pos+4])
-        kind = raw[pos+4:pos+8]
+        size = int.from_bytes(raw[pos:pos + 4])
+        kind = raw[pos + 4:pos + 8]
         end = pos + 8 + size
-        if (end + 4 > len(raw) or zlib.crc32(raw[pos+4:end]) != int.from_bytes(raw[end:end+4])
+        if (end + 4 > len(raw) or zlib.crc32(raw[pos + 4:end]) != int.from_bytes(raw[end:end + 4])
                 or (kind == b"IHDR" and pos != 8) or kind in (b"acTL", b"fcTL", b"fdAT")
                 or not re.fullmatch(rb"[A-Za-z]{4}", kind)
                 or (kind[0] < 97 and kind not in (b"IHDR", b"IDAT", b"IEND"))):
@@ -271,7 +327,7 @@ def verify_png(job, raw):
         if kind == b"IDAT":
             if ended:
                 raise bad
-            packed.extend(raw[pos+8:end])
+            packed.extend(raw[pos + 8:end])
         elif packed:
             ended = True
         if kind == b"IEND":
@@ -295,7 +351,6 @@ def verify_png(job, raw):
 
 
 def save_new(destination, data, digest):
-    # In Windows, rename into an existing target fails. Never replace an old export.
     tmp = destination.parent / ("." + secrets.token_hex(16) + ".part")
     file = tmp.open("xb")
     try:
@@ -311,41 +366,117 @@ def save_new(destination, data, digest):
         raise
 
 
-def read_body(args):
+def _check_ext_id(val):
+    if type(val) is not str or not EXT_ID.fullmatch(val) or val in RESERVED:
+        raise ValueError
+
+
+def _validate_scene_payload(payload):
+    if payload.get("schema") != SCENE_SCHEMA:
+        raise ValueError("unsupported_schema")
+    if set(payload) != {"schema", "workflow", "target", "request", "scene", "camera", "characters"}:
+        raise ValueError("bad_fields")
+    if payload.get("workflow") != "lca-scene":
+        raise ValueError("workflow")
+    check_target_obj(payload["target"])
+    text = payload["request"]
+    if (not isinstance(text, str) or not text.strip() or len(text) > 8192
+            or text.count("\n") >= 128 or UNSAFE_TEXT.search(text) or len(text.encode("utf-8")) > 32768):
+        raise ValueError("request")
+    sc = payload["scene"]
+    if (type(sc) is not dict or not {"world_id", "branch_id", "event_id", "id", "revision"} <= set(sc)
+            or set(sc) - {"world_id", "branch_id", "event_id", "id", "revision", "place", "time", "encounter"}):
+        raise ValueError("scene")
+    for k in ("world_id", "branch_id", "event_id", "id"):
+        _check_ext_id(sc[k])
+    if type(sc["revision"]) is not int or not 1 <= sc["revision"] <= 2_147_483_647:
+        raise ValueError("revision")
+    if "place" in sc:
+        _check_ext_id(sc["place"])
+    if "time" in sc:
+        t = sc["time"]
+        if type(t) is not str or not t.strip() or len(t) > 64 or UNSAFE_LINE.search(t):
+            raise ValueError("time")
+    if "encounter" in sc:
+        if type(sc["encounter"]) is not int or not 1 <= sc["encounter"] <= 9999:
+            raise ValueError("encounter")
+    chars = payload["characters"]
+    if type(chars) is not list or len(chars) > 8:
+        raise ValueError("characters")
+    seen = {}
+    for ch in chars:
+        if (type(ch) is not dict or not {"id", "visible"} <= set(ch)
+                or set(ch) - {"id", "visible", "action", "outfit"}
+                or type(ch["visible"]) is not bool):
+            raise ValueError("char")
+        _check_ext_id(ch["id"])
+        if ch["id"] in seen:
+            raise ValueError("dup_char")
+        if "action" in ch:
+            a = ch["action"]
+            if type(a) is not str or not a.strip() or len(a) > 240 or UNSAFE_LINE.search(a):
+                raise ValueError("action")
+        if "outfit" in ch:
+            _check_ext_id(ch["outfit"])
+        seen[ch["id"]] = ch
+    cam = payload["camera"]
+    if type(cam) is not dict:
+        raise ValueError("camera")
+    if cam.get("perspective") == "first_person":
+        if set(cam) != {"perspective", "observer"}:
+            raise ValueError("camera_fp")
+        _check_ext_id(cam["observer"])
+        if cam["observer"] not in seen or seen[cam["observer"]]["visible"] is not False:
+            raise ValueError("observer_visible")
+    elif cam.get("perspective") == "third_person":
+        if set(cam) != {"perspective"}:
+            raise ValueError("camera_tp")
+    else:
+        raise ValueError("perspective")
+
+
+def read_body(args, *, raw_passthrough=False):
     try:
         if args.body_stdin:
             raw = sys.stdin.buffer.read(MAX_BODY + 1)
             if len(raw) > MAX_BODY:
                 raise ValueError
-            payload = json_object(raw)
+            payload = json_object(raw, allow_bom=False)
         else:
             payload = {"request": args.request}
-        text = payload["request"]
-        if (not isinstance(text, str) or not text.strip() or len(text) > 8192 or text.count("\n") >= 128
-                or UNSAFE_TEXT.search(text) or len(text.encode("utf-8")) > 32768
-                or set(payload) - {"request", "workflow", "context"}
-                or payload.get("workflow", "lca-scene") != "lca-scene"):
-            raise ValueError
-        context = payload.get("context", {})
-        if not isinstance(context, dict) or len(context) > 16:
-            raise ValueError
-        for name, value in context.items():
-            if (not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,47}", name)
-                    or name in {"constructor", "prototype", "toString", "valueOf", "hasOwnProperty",
-                                "then", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString"}):
+        if isinstance(payload.get("request"), str):
+            payload["request"] = payload["request"].replace("\r\n", "\n")
+        if "schema" in payload:
+            if not raw_passthrough:
+                _validate_scene_payload(payload)
+            is_scene = payload.get("schema") == SCENE_SCHEMA
+            target = payload.get("target") if is_scene else None
+        else:
+            is_scene, target = False, None
+            text = payload["request"]
+            if (not isinstance(text, str) or not text.strip() or len(text) > 8192 or text.count("\n") >= 128
+                    or UNSAFE_TEXT.search(text) or len(text.encode("utf-8")) > 32768
+                    or set(payload) - {"request", "workflow", "context"}
+                    or payload.get("workflow", "lca-scene") != "lca-scene"):
                 raise ValueError
-            if type(value) is str:
-                if len(value) > 160 or "\n" in value or UNSAFE_TEXT.search(value):
+            context = payload.get("context", {})
+            if not isinstance(context, dict) or len(context) > 16:
+                raise ValueError
+            for name, value in context.items():
+                if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,47}", name) or name in RESERVED:
                     raise ValueError
-            elif value is not None and type(value) is not bool:
-                if type(value) not in (int, float) or not abs(value) <= 1_000_000_000_000:
-                    raise ValueError
+                if type(value) is str:
+                    if len(value) > 160 or "\n" in value or UNSAFE_TEXT.search(value):
+                        raise ValueError
+                elif value is not None and type(value) is not bool:
+                    if type(value) not in (int, float) or not math.isfinite(value) or not abs(value) <= 1_000_000_000_000:
+                        raise ValueError
         body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(body) > MAX_BODY:
             raise ValueError
-        return body
+        return body, is_scene, target
     except (KeyError, ValueError, RecursionError):
-        raise Problem(2, "body", "检查请求和上下文。请求限 1–8192 字、128 行、32 KiB，JSON 限 512 KiB。") from None
+        raise Problem(2, "body", "检查请求 JSON。支持 legacy 与 lca.scene/1，UTF-8 无 BOM 且限 512 KiB。") from None
 
 
 def save_record(folder, name, value):
@@ -369,18 +500,58 @@ def check_result(job, receipt):
 
 
 def run(args, receipt):
+    if not math.isfinite(args.timeout) or not 0 < args.timeout <= 3600:
+        raise Problem(2, "timeout_range", "--timeout 应大于 0 秒且不超过 3600 秒。")
+    home = home_dir()
+
+    if args.capabilities:
+        if any(x is not None and x is not False for x in (
+                args.request, args.id, args.status, args.body_stdin, args.lookup,
+                args.submit_only, args.save, args.key, args.out)):
+            raise Problem(2, "args", "--capabilities 为独立只读查询，不能与其他操作选项混用。")
+        client = Client(home, time.monotonic() + args.timeout)
+        try:
+            status, caps = client.get_or_submit(CAPS)
+        except TimeoutError:
+            raise Problem(6, "timeout", "查询能力超时。") from None
+        except (OSError, http.client.HTTPException):
+            raise Problem(3, "transport", "无法与画室通信。请确认 Start-Atelier.cmd 已成功启动。") from None
+        check_capabilities(caps)
+        receipt.update(ok=True, http=status, capabilities=caps)
+        return
+
+    if args.lookup:
+        if (not args.body_stdin or not args.key or args.submit_only or args.save is not None
+                or args.out is not None or args.id is not None or args.status is not None):
+            raise Problem(2, "args", "--lookup 必须配合 --body-stdin 与 --key 使用，且不可与提交、下载或保存选项混用。")
+        if not KEY.fullmatch(args.key):
+            raise Problem(2, "key", "请求键限 1 至 96 个英文字母、数字、点、下划线、连字符或冒号。")
+        body, is_scene, target = read_body(args)
+        receipt["key"] = args.key
+        client = Client(home, time.monotonic() + args.timeout)
+        try:
+            status, job = client.get_or_submit(LOOKUP, body=body, key=args.key, expect_statuses=(200,))
+        except TimeoutError:
+            raise Problem(6, "timeout", "只读核对超时。") from None
+        except (OSError, http.client.HTTPException):
+            raise Problem(3, "transport", "无法与画室通信。请确认 Start-Atelier.cmd 已成功启动。") from None
+        receipt["http"] = status
+        check_job(job, receipt, expected_scene=is_scene, expected_target=target)
+        check_result(job, receipt)
+        receipt.update(ok=True, ready=receipt["state"] == "delivered")
+        return
+
     once = args.submit_only or args.status is not None
     job_id = args.status if args.status is not None else args.id
     if (once and args.out is not None) or (job_id is not None and (args.submit_only or args.save is not None)):
         raise Problem(2, "args", "仅提交或查状态时不能指定图片路径。已有运行号时不可再次提交或保存请求。")
-    home = home_dir()
-    body = None
+    body, is_scene, target = None, False, None
     if job_id is not None:
         if args.key is not None or not JOB.fullmatch(job_id):
             raise Problem(2, "id", "查旧单只填 --id 或 --status 与 32 位运行号，无须 --key。")
         receipt["id"] = job_id
     else:
-        body = read_body(args)
+        body, is_scene, target = read_body(args)
         if args.key is not None and not KEY.fullmatch(args.key):
             raise Problem(2, "key", "请求键限 1 至 96 个英文字母、数字、点、下划线、连字符或冒号。")
         receipt["key"] = args.key or secrets.token_hex(16)
@@ -392,8 +563,6 @@ def run(args, receipt):
             raise Problem(2, "exists", "文件已存在，未覆盖。请换一个新文件名。")
     else:
         dest = None
-    if not math.isfinite(args.timeout) or not 0 < args.timeout <= 3600:
-        raise Problem(2, "timeout_range", "--timeout 应大于 0 秒且不超过 3600 秒。")
     if args.save is not None:
         folder = local_path(Path(os.path.abspath(args.save)))
         if not folder.parent.is_dir() or os.path.lexists(folder):
@@ -412,12 +581,15 @@ def run(args, receipt):
         status, job = client.get_or_submit(
             f"{RENDER}/{job_id}" if body is None else RENDER, body=body, key=receipt.get("key"))
         receipt["http"] = status
-        check_job(job, receipt)
+        check_job(job, receipt, expected_scene=is_scene, expected_target=target)
         if not args.json:
             print(f"运行号　{receipt['id']}　发布版 {receipt['release']}", flush=True)
         if args.save is not None:
             try:
-                save_record(folder, "accepted.json", {k: receipt[k] for k in ("key", "id", "release", "http", "state")})
+                saved_acc = {k: receipt[k] for k in ("key", "id", "release", "http", "state")}
+                if "job" in receipt:
+                    saved_acc["target"] = receipt["job"]["target"]
+                save_record(folder, "accepted.json", saved_acc)
             except (OSError, Problem):
                 raise Problem(7, "ticket", "已取得运行号，但保存回执失败。请记录运行号，用原单查状态。") from None
         if once:
@@ -427,7 +599,7 @@ def run(args, receipt):
         while receipt["state"] in ("queued", "running"):
             time.sleep(min(0.2, remaining(client.deadline)))
             _, job = client.get_or_submit(f"{RENDER}/{receipt['id']}")
-            check_job(job, receipt)
+            check_job(job, receipt, expected_scene=is_scene, expected_target=target)
         check_result(job, receipt)
         _, raw = client.get_or_submit(f"{RENDER}/{receipt['id']}/image", image=True)
     except TimeoutError:
@@ -447,12 +619,14 @@ class Parser(argparse.ArgumentParser):
 
 
 def main(argv):
-    parser = Parser(prog="Render.cmd", allow_abbrev=False, description="从本机画室领取已发布画法的 PNG。")
+    parser = Parser(prog="Render.cmd", allow_abbrev=False, description="从本机画室查询能力或领取已发布画法的 PNG (RC1)。")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("request", nargs="?", help="输入一句话，例如「今天的图书馆，蓝色书签 0731」")
     source.add_argument("--id", help="只领取已有运行，不再提交")
     source.add_argument("--status", metavar="ID", help="按运行号查一次状态，不等图、不下载")
-    source.add_argument("--body-stdin", action="store_true", help="从标准输入读取 UTF-8 JSON")
+    source.add_argument("--body-stdin", action="store_true", help="从标准输入读取 UTF-8 JSON（legacy 或 lca.scene/1）")
+    source.add_argument("--capabilities", action="store_true", help="只读查询当前公开入口能力与 target 条件")
+    parser.add_argument("--lookup", action="store_true", help="按原键与原正文只读核对已有订单（绝不新建）")
     parser.add_argument("--submit-only", action="store_true", help="拿到运行号即返回，不等待或下载")
     parser.add_argument("--save", metavar="DIR", help="发送前在新目录中明文保存正文和幂等键，受理后另存回执")
     parser.add_argument("--key", help="幂等键，同一请求用同一键，默认每次新建。切勿填写供应商密钥")
@@ -474,6 +648,8 @@ def main(argv):
         receipt.update(error=str(exc), code=exc.code)
         if exc.http is not None:
             receipt.update(http=exc.http)
+        if exc.cause is not None:
+            receipt.update(cause=exc.cause)
     except (KeyboardInterrupt, EOFError):
         result = 6
         receipt.update(error="已停止客户端，未取消可能已受理的任务。", code="interrupted")
@@ -481,9 +657,11 @@ def main(argv):
         result = 7
         receipt.update(error="无法保存文件。请检查路径、权限和剩余空间。", code="output")
     if "--json" in argv:
-        # Windows PowerShell can decode a native pipe with CP936 even when
-        # stdin is UTF-8. ASCII JSON escapes round-trip Unicode in both modes.
         print(json.dumps(receipt, ensure_ascii=True, separators=(",", ":")))
+    elif result == 0 and "capabilities" in receipt:
+        caps = receipt["capabilities"]
+        t = caps["target"]
+        print(f"协议 {caps['protocol']}　格式 {','.join(caps['schemas'])}　目标 {t['release']}#e{t['epoch']} ({t['mode']})")
     elif result == 0 and "path" not in receipt:
         print(f"状态　{receipt['state']}　未下载图片")
         print(f"查一次状态　Render.cmd --status {receipt['id']}\n领取原单　Render.cmd --id {receipt['id']}")
@@ -494,7 +672,7 @@ def main(argv):
         if "id" in receipt:
             print(f"仅查原单　Render.cmd --id {receipt['id']}", file=sys.stderr)
         elif "key" in receipt and receipt["code"] in ("transport", "timeout", "interrupted", "format", "job"):
-            print(f"请先核对是否受理。需要恢复时沿用原正文及 --key {receipt['key']}。", file=sys.stderr)
+            print(f"请先核对是否受理。可用 --lookup 沿用原正文及 --key {receipt['key']} 只读查证。", file=sys.stderr)
     if interactive:
         try:
             input("\n按回车关闭窗口。")

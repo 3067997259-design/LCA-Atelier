@@ -4,6 +4,7 @@ import {Board} from './canvas.js';
 import * as views from './views.js';
 import * as models from './models.js';
 import * as contract from './contract.js';
+import * as semantic from './semantic.js';
 
 const {button} = views;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -32,7 +33,8 @@ history.replaceState(null, '', '/');
 
 const s = {
   state: null, tab: 'canvas', flow: null, base: null, undo: [], redo: [],
-  run: null, request: '', context: {}, pending: false, runStarted: 0,
+  run: null, request: '', context: {}, sceneBody: null, semantic: null, lastResolution: null,
+  pending: false, runStarted: 0,
   stale: false, progress: '', remote: 0, specs: {}, historyId: null,
   offset: 0, filter: 'all', busy: 0, saving: false, error: '', lastErr: null,
 };
@@ -235,7 +237,11 @@ function recalled(label, other = null) {
 function snapshot() { return {name: s.flow.name, graph: s.flow.graph}; }
 function dirty() { return !!s.flow && (s.flow.name !== s.base.name || !equal(s.flow.graph, s.base.graph)); }
 function active() { return s.state.releases.find(r => r.id === s.state.active); }
-function remoteGraph() { return s.flow.graph.nodes.some(n => ['LLM', 'Generate'].includes(short(n.type))); }
+function remoteGraph() {
+  return s.flow.graph.nodes.some(n => ['LLM', 'Generate'].includes(short(n.type))
+    || (short(n.type) === 'VisionJudge' && n.data?.judgeMode === 'model'));
+}
+function sceneGraph() { return s.flow?.graph?.nodes?.some(n => short(n.type) === 'SceneInput'); }
 function runTitle(r) { return (modes[r.mode] || r.mode) + ' · ' + (r.release || 'r' + r.rev); }
 
 function syncStale() {
@@ -767,7 +773,8 @@ async function preview(existing = null, {stopAt = null, forceModal = false} = {}
       await exclusive(async () => {
         await save(false);
         const body = {
-          flow: s.flow.id, rev: s.flow.rev, request: text, context,
+          flow: s.flow.id, rev: s.flow.rev,
+          ...(sceneGraph() && s.sceneBody ? {sceneBody: {...s.sceneBody, request: text}} : {request: text, context}),
           ...(stopAt ? {stopAt} : {}),
           ...(remoteGraph() ? {quickRun: true} : {}),
         };
@@ -822,15 +829,30 @@ async function plan(publish, probeRun = '') {
   const p = await request('/api/plan', args);
   const candidate = !remoteGraph() && s.run?.mode === 'preview' && s.run.ready && !s.stale &&
     s.run.rev === p.rev && s.run.flow === p.flow ? s.run.id : '';
+  const liveOverview = p.scopeDiff ? await request('/api/semantic/overview') : null;
 
   if (publish) {
-    modal('发布为线上版本', views.planPanel(p, true, s.specs, candidate, s.request, s.context),
-      '确认发布', async () => {
-        const result = await request('/api/publish', {...args, approval: p.approval, epoch: p.epoch});
+    const scopeHtml = semantic.scopeDiffHtml(p, liveOverview);
+    modal('发布为线上版本', views.planPanel(p, true, s.specs, candidate, s.request, s.context) + scopeHtml,
+      '确认发布', async form => {
+        let finalArgs = {...args};
+        let finalPlan = p;
+        if (p.scopeDiff) {
+          const entityIds = form.getAll('scopeEntity');
+          const bindingIds = form.getAll('scopeBinding');
+          const scopeApproval = {
+            worlds: p.scopeDiff.releaseScope.allowedWorlds,
+            branches: p.scopeDiff.releaseScope.allowedBranches,
+            entityIds, bindingIds,
+          };
+          finalArgs = {...args, scopeApproval};
+          finalPlan = await request('/api/plan', finalArgs);
+        }
+        const result = await request('/api/publish', {...finalArgs, approval: finalPlan.approval, epoch: finalPlan.epoch});
         await refreshState();
         if (s.tab === 'versions') $('versions').innerHTML = views.versions(s);
         toast(`已发布线上版本 ${result.active}`);
-      }, p.external ? 'outbound' : '');
+      }, p.external || p.scopeDiff ? 'outbound' : '');
   } else {
     modal('运行预演', views.planPanel(p, false, s.specs, candidate, s.request, s.context),
       '确认并运行', async () => {
@@ -1167,6 +1189,10 @@ function act(name, el) {
     return fillInspector(hidden.form);
   }
   if (name?.startsWith('contract-')) return exclusive(() => contract.handle({s, board, commit, edited, modal}, name, el));
+  if (name && /^(?:semantic-|blind-|exp-)/.test(name)) {
+    const ui = {s, request, modal, toast, render, loadImages};
+    return exclusive(() => semantic.handle(ui, name, el));
+  }
   if (name && /^(?:manage|model-|material-|skill-|node-pin|node-unpin|art-)/.test(name)) {
     const ui = {s, request, modal, toast, board, inspect, render, edited, commit, openHistory: safe(openHistory), dirty, go};
     return exclusive(() => models.handle(ui, name, el));
@@ -1209,7 +1235,9 @@ function act(name, el) {
       return exclusive(() => addNode(short(n.type), {}, {at: {x: p.x + 120, y: p.y + 230}}, n.data));
     }
     case 'focus-input': board.choose(); $('request').focus(); return;
-    case 'context': return contextBox();
+    case 'context': return sceneGraph()
+      ? exclusive(() => semantic.openSceneEditor({s, request, modal, toast, render, loadImages}))
+      : contextBox();
     case 'write': return modal('编辑长提示词',
       `<label class="field"><span>画面描述</span>
         <textarea autofocus rows="10" name="request" spellcheck="false" required>${esc(s.request)}</textarea></label>`,

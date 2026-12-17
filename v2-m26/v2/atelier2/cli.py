@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from . import provider_cli
+from . import provider_cli, semantic_cli
 from .catalog import interface
 from .common import (Fault, RUN_ID, atomic, check, encode, fail, identifier,
                      parse, plain, sha)
@@ -44,6 +44,7 @@ def parser():
         ("flow", "草稿、修订、换段、校验与预演"), ("node", "查询节点和编辑参数"),
         ("edge", "按端口接线或断线"), ("run", "试跑、历史、重评与汇总"), ("release", "发布记录与回切"),
         *provider_cli.GROUPS.items(),
+        *semantic_cli.GROUPS.items(),
     ]:
         sub = groups.add_parser(name, help=help_text, description=help_text)
         menus[name] = sub.add_subparsers(title="命令", required=True)
@@ -92,6 +93,11 @@ def parser():
     p = command("flow plan", "预演发布影响，不改变入口", flow=True)
     p.add_argument("--expect", type=number)
     p.add_argument("--probe-run", help="使用同修订成功试跑的输入作为发布校验样例")
+    p.add_argument("--scope-file", help="发布允许范围 JSON 文件")
+    p.add_argument("--scope-entities", help="逗号分隔的允许实体 ID 列表")
+    p.add_argument("--scope-bindings", help="逗号分隔的允许绑定 ID 列表")
+    p.add_argument("--scope-worlds", help="逗号分隔的允许世界 ID 列表")
+    p.add_argument("--scope-branches", help="逗号分隔的允许分支 ID 列表")
 
     command("node list", "查看节点目录。指定草稿 ID 查看图上节点").add_argument("flow", nargs="?")
     command("node describe", "查看一种节点的端口和参数").add_argument("type")
@@ -125,6 +131,11 @@ def parser():
     p = command("release publish", "预演指定修订并发布到固定入口", edit=True, epoch=True)
     p.add_argument("--approval", help="可钉住 flow plan 返回的预演摘要")
     p.add_argument("--probe-run", help="外部图复用同修订完整试跑回执，本机图复用输入执行校验")
+    p.add_argument("--scope-file", help="发布允许范围 JSON 文件")
+    p.add_argument("--scope-entities", help="逗号分隔的允许实体 ID 列表")
+    p.add_argument("--scope-bindings", help="逗号分隔的允许绑定 ID 列表")
+    p.add_argument("--scope-worlds", help="逗号分隔的允许世界 ID 列表")
+    p.add_argument("--scope-branches", help="逗号分隔的允许分支 ID 列表")
     p.add_argument("--accept-cost", choices=("count",), help="明确接受金额未知，仅限制次数和张数")
     p.add_argument("--accept-output", choices=("variable",), help="Google 生图实际输出张数未知，须单独接受")
     p.add_argument("--cap", type=number, help="公开新单外发动作总上限，1 至 1000")
@@ -141,6 +152,8 @@ def parser():
         source.add_argument("request", nargs="?", help="绘制请求")
         source.add_argument("--from", dest="parent", help="使用旧运行的请求和上下文")
         source.add_argument("--request-file", help="读取本机 UTF-8 .txt 文件内容，适合多行长提示")
+        source.add_argument("--scene-file", help="读取本机 UTF-8 lca.scene/1 JSON 场景文件")
+        source.add_argument("--scene-stdin", action="store_true", help="从标准输入读取 lca.scene/1 JSON")
         p.add_argument("--context", action="append", help="附加上下文，例 place=library，可重复")
         p.add_argument("--expect", type=number)
         p.add_argument("--stop-at", help="只执行到指定 LLM 节点，跳过后续生图")
@@ -156,6 +169,7 @@ def parser():
         p.add_argument("--rule", choices=("mean", "median", "floor"))
         p.add_argument("--threshold", type=int)
     provider_cli.register(command, number)
+    semantic_cli.register(command, number)
     return root
 
 
@@ -295,7 +309,12 @@ def run(args):
         result = read_run(args.id)
     elif args.key in ("run estimate", "run preview"):
         document = flow(args.flow, expect=args.expect)
-        body = {"flow": args.flow, "rev": document["rev"], "request": args.request}
+        body = {"flow": args.flow, "rev": document["rev"]}
+        if args.scene_file is not None or getattr(args, "scene_stdin", False):
+            sc_obj = semantic_cli._read_json_input(args.scene_file, bool(getattr(args, "scene_stdin", False)))
+            body["sceneBody"] = sc_obj
+        else:
+            body["request"] = args.request
         if args.request_file is not None:
             body["request"] = provider_cli.request_file(args.request_file)
         if args.parent is not None:
@@ -351,6 +370,8 @@ def execute(args):
     key = args.key
     if key.split()[0] in provider_cli.GROUPS:
         return provider_cli.execute(args)
+    if key.split()[0] in semantic_cli.GROUPS:
+        return semantic_cli.execute(args)
     if key in ("flow list", "release list"):
         state = call("/api/state")
         table = "flows" if key == "flow list" else "releases"
@@ -396,6 +417,21 @@ def execute(args):
     if key in ("flow plan", "release publish"):
         if args.probe_run is not None:
             meta["probeRun"] = args.probe_run
+        scope_approval = None
+        if getattr(args, "scope_file", None):
+            scope_approval = semantic_cli._read_json_input(args.scope_file, False)
+        elif any(getattr(args, f, None) is not None for f in ("scope_entities", "scope_bindings", "scope_worlds", "scope_branches")):
+            scope_approval = {}
+            if args.scope_entities is not None:
+                scope_approval["entityIds"] = [x.strip() for x in args.scope_entities.split(",") if x.strip()]
+            if args.scope_bindings is not None:
+                scope_approval["bindingIds"] = [x.strip() for x in args.scope_bindings.split(",") if x.strip()]
+            if args.scope_worlds is not None:
+                scope_approval["worlds"] = [x.strip() for x in args.scope_worlds.split(",") if x.strip()]
+            if args.scope_branches is not None:
+                scope_approval["branches"] = [x.strip() for x in args.scope_branches.split(",") if x.strip()]
+        if scope_approval is not None:
+            meta["scopeApproval"] = scope_approval
         plan = call("/api/plan", meta)
         if key == "flow plan":
             return plan
@@ -482,6 +518,8 @@ def show_trace(trace):
 
 
 def show(key, result):
+    if semantic_cli.show(key, result):
+        return
     if key == "run estimate" or key.split()[0] in provider_cli.GROUPS:
         provider_cli.show(key, result)
         return
@@ -592,7 +630,8 @@ def main(argv: list[str]) -> int:
         return 0
     try:
         flags = [word.partition("=")[0] for word in argv[:cut] if word.startswith("--")]
-        for flag in ("--expect", "--epoch", "--approval", "--sha256", "--probe-run", *provider_cli.UNIQUE_OPTIONS):
+        for flag in ("--expect", "--epoch", "--approval", "--sha256", "--probe-run",
+                     *provider_cli.UNIQUE_OPTIONS, *semantic_cli.UNIQUE_OPTIONS):
             check(flags.count(flag) <= 1, f"{flag} 只能提供一次。", "duplicate_option")
         parsed = menu.parse_args(args)
         result = execute(parsed)

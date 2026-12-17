@@ -28,9 +28,14 @@ export function specification(s, node) {
     }));
     if (extra.length) return {...base, outputs: [...base.outputs, ...extra]};
   } else if (base.key === 'Generate') {
+    const inputs = [...base.inputs];
+    const hasRefs = d.refMode === 'port' ||
+      s.flow?.graph?.edges?.some(e => e.target === node.id && e.targetHandle === 'refs');
+    if (hasRefs) inputs.push({key: 'refs', label: '有序参考', kind: 'refs'});
     const hasRatio = d.aspect_ratio === 'upstream' ||
       s.flow?.graph?.edges?.some(e => e.target === node.id && e.targetHandle === 'ratio');
-    if (hasRatio) return {...base, inputs: [...base.inputs, {key: 'ratio', label: '画幅', kind: 'enum'}]};
+    if (hasRatio) inputs.push({key: 'ratio', label: '画幅', kind: 'enum'});
+    if (inputs.length !== base.inputs.length) return {...base, inputs};
   } else if (base.key === 'Detail') {
     return {...base, inputs: base.inputs.map(p => p.key === 'value' ? {...p, kind: d.valueType} : p)};
   }

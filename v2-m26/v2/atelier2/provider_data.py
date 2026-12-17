@@ -46,6 +46,7 @@ OPTIONS = {
     "preset": (*COMMON, "model", "size", "quality", "aspect_ratio", "image_size", "prefix", "purpose"),
     "skill": (*COMMON, "content", "source", "sourceRev"),
     "permission": ("connection", "connectionRev", "material", "version", "enabled"),
+    "judge_permission": ("connection", "connectionRev", "enabled", "allowCandidates", "allowReferences"),
 }
 DEFAULT_PREFS = {
     "confirmMode": "smart",  # "smart" | "always"
@@ -407,6 +408,17 @@ class Registry:
             connectionRev=conn["rev"], sha256=mat["image"]["sha256"], vault=self.vault, purpose=mat["purpose"]
         )
 
+    def _judge_permission(self, tx, data):
+        conn = setting(self.db, tx, "connection", identifier(data.get("connection"), "服务商 ID"))
+        allow_cand = bool(data.get("allowCandidates", True))
+        allow_refs = bool(data.get("allowReferences", False))
+        data.update(connectionRev=conn["rev"], vault=self.vault,
+                    allowCandidates=allow_cand, allowReferences=allow_refs)
+
+    @staticmethod
+    def judge_permission_id(connection):
+        return "judge_" + digest([connection, "vision-judge"])[:36]
+
     @staticmethod
     def permission_id(connection, asset_id, version):
         return "allow_" + digest([connection, asset_id, version])[:36]
@@ -424,6 +436,9 @@ class Registry:
         if kind == "permission":
             fields(params, ["kind", "rev", *OPTIONS[kind]], ["kind", "connection", "material", "version", "enabled"])
             incoming["id"] = self.permission_id(params["connection"], params["material"], params["version"])
+        elif kind == "judge_permission":
+            fields(params, ["kind", "rev", *OPTIONS[kind]], ["kind", "connection", "enabled"])
+            incoming["id"] = self.judge_permission_id(params["connection"])
         elif not incoming.get("id"):
             incoming["id"] = f"{kind}_{uid()[:8]}"
         key = identifier(incoming["id"], "配置 ID")
@@ -438,7 +453,7 @@ class Registry:
             data["rev"] = rev
             data.setdefault("enabled", True)
             check(type(data["enabled"]) is bool, "启用状态应为布尔值。")
-            if kind != "permission":
+            if kind not in ("permission", "judge_permission"):
                 data["name"] = text_value(data.get("name", key), 64, "名称").strip()
             if kind == "connection":
                 self._connection(tx, data, old)
@@ -446,6 +461,8 @@ class Registry:
                 self._skill(tx, incoming, data)
             elif kind == "model":
                 self._model(tx, data, incoming, old)
+            elif kind == "judge_permission":
+                self._judge_permission(tx, data)
             else:
                 {"permission": self._permission, "preset": self._preset}[kind](tx, data)
             if old and kind == "connection" and old["credential"] and old["credential"] != data["credential"]:

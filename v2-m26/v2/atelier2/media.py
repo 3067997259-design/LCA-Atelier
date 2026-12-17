@@ -106,7 +106,8 @@ def code_lock():
              ("__init__", "common", "graph", "catalog", "bridge", "media", "drawing", "operations",
               "review", "engine", "studio", "journal", "identity", "provider_data", "providers",
               "outbound", "capabilities", "contracts", "structure", "gemini", "external_schema",
-              "net_proxy", "transport", "wire_formats", "migration", "server")]
+              "net_proxy", "transport", "wire_formats", "migration", "server",
+              "scene_contract", "semantics", "experiments")]
     files += sorted((source / "illustrations").rglob("*.py"))
     return {p.relative_to(PRODUCT).as_posix(): file_sha(p) for p in files}
 
@@ -139,7 +140,7 @@ def check_bundle(bundle, *, startup=None, readback=False):
     lock = bundle["lock"]
     check(lock.get("format") == 2, "此版本由旧程序发布，请在配套程序执行或从旧图重新校验发布。",
           "legacy_release", 409)
-    snapshot = {k: lock[k] for k in ("providers", "frozen", "materials", "stage") if k in lock}
+    snapshot = {k: lock[k] for k in ("providers", "frozen", "materials", "stage", "releaseScope") if k in lock}
     built = prepare(bundle["graph"], startup=startup, snapshot=snapshot)
     check(built == bundle, "运行图、依赖或素材与批准清单不符，未启动。", "changed", 409)
     if readback:
@@ -202,3 +203,29 @@ class Archive:
         im = read_png(self.data(record))
         check(list(im.size) == [record["width"], record["height"]], "原件尺寸不符", "file_mismatch", 409)
         return im
+
+    def put_public_delivery(self, record):
+        """Ensure public /v1/renders delivery obeys RC1 <=3200px & <=16 MiB while preserving 4K originals."""
+        from .common import PUBLIC_MAX_PNG, PUBLIC_MAX_SIDE
+        if max(record["width"], record["height"]) <= PUBLIC_MAX_SIDE and record["bytes"] <= PUBLIC_MAX_PNG:
+            return record
+        im = self.get(record)
+        w, h = im.size
+        scale = min(1.0, PUBLIC_MAX_SIDE / max(w, h))
+        while True:
+            nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+            resized = im.resize((nw, nh), Image.Resampling.LANCZOS) if (nw, nh) != (w, h) else im
+            stream = BytesIO()
+            resized.save(stream, "PNG", compress_level=6)
+            data = stream.getvalue()
+            if max(nw, nh) <= PUBLIC_MAX_SIDE and len(data) <= PUBLIC_MAX_PNG:
+                key = sha(data)
+                loc = self.path(key)
+                with self.lock:
+                    directory(loc.parent)
+                    if not plain(loc).exists():
+                        atomic(loc, data)
+                    _read(loc, key)
+                return {**record, "sha256": key, "width": nw, "height": nh, "bytes": len(data), "publicScaled": True}
+            scale *= 0.85
+            check(scale >= 0.1, "无法将交付图压缩至公开尺寸限制内", "image_size", 409)

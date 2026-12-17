@@ -58,9 +58,9 @@ def _original(originals, key, size):
           "上游原件的摘要或长度无效。", "archive_mismatch", 409)
 
 
-def _external(db, reader, images, originals):
+def _external(db, reader, images, originals, schema=SCHEMA_VERSION):
     """Persist historical charges and every registered source, including unused asset versions."""
-    verify_external(db, reader)
+    verify_external(db, reader, schema)
     check(db.execute("SELECT 1 FROM external_actions WHERE state IN ('reserved','sending') LIMIT 1").fetchone() is None,
           "检测到未结清的外部操作。" + STOP, "backup_unclean", 409)
     for key, size, record in db.execute("SELECT original,raw_size,image FROM external_actions"):
@@ -92,6 +92,9 @@ class _Reader(Journal):
         )
         meta = dict(db.execute("SELECT k,value FROM meta"))
         expected = {"application": "atelier-v2", "space": meta["space"]}
+        if schema >= 3:
+            check("workspace_id" in meta, "缺少工作区公开标识。", "identity", 409)
+            expected["workspace_id"] = meta["workspace_id"]
         check(parse((home / "workspace.json").read_bytes()) == expected, "工作区标记不符。", "identity", 409)
         check(
             meta["identity"] == digest({k: _load(home, k) for k in ("owner", "render")}),
@@ -140,10 +143,15 @@ class _Reader(Journal):
             version = self._version(db, row["id"])
             bundle = version["bundle"]
             probe = self._item(db, version["probe"], trace=True)
+            old_exec = probe["bundle"]["lock"].get("executionHash", probe["bundle"]["lock"]["hash"])
+            new_exec = bundle["lock"].get("executionHash", bundle["lock"]["hash"])
             check(
                 probe["state"] == "delivered"
                 and probe["mode"] == ("preview" if bundle["lock"].get("providers") else "check")
-                and probe["bundle"] == bundle
+                and (probe["bundle"] == bundle or (
+                    old_exec == new_exec
+                    and probe["bundle"]["lock"]["implementation"] == bundle["lock"]["implementation"]
+                ))
                 and (probe["flow"], probe["rev"]) == (version["flow"], version["rev"])
                 and digest(bundle["graph"]) == bundle["lock"]["hash"]
                 and digest(bundle["lock"]) == bundle["seal"],
@@ -158,8 +166,8 @@ class _Reader(Journal):
             }
         check(published == list(locks), "发布与切换记录不一致。", "archive_mismatch", 409)
         images, originals = {}, {}
-        if schema == SCHEMA_VERSION:
-            _external(db, self, images, originals)
+        if schema >= 2:
+            _external(db, self, images, originals, schema=schema)
         for row in db.execute("SELECT id FROM runs"):
             item = self._item(db, row["id"], trace=True)
             for ref in _images([item["trace"], item["result"]]):
@@ -173,9 +181,12 @@ class _Reader(Journal):
             name: db.execute(f"SELECT count(*) FROM {name}").fetchone()[0]
             for name in ("drafts", "revisions", "releases", "runs")
         }
-        if schema == SCHEMA_VERSION:
+        if schema >= 2:
             counts["originals"] = len(originals)
             for table in ("external_actions", "provider_grants", "materials"):
+                counts[table] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+        if schema >= 3:
+            for table in ("semantic_entities", "asset_bindings", "order_snapshots", "blind_reviews", "experiments"):
                 counts[table] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
         return dict(current, **counts, objects=len(images)), locks, images, originals
 
@@ -185,7 +196,7 @@ def _inventory(home, *, schema=SCHEMA_VERSION):
     _clean(home)
     plain(home / "credentials")
     plain(home / "objects")
-    if schema == SCHEMA_VERSION:
+    if schema >= 2:
         plain(home / "originals")
     for name in BASE:
         _owned(home / name)
@@ -259,7 +270,7 @@ def _copy_closed(home):
     check(_inventory(dest) == (counts, locks, files), "未通过备份读回检查。", "backup_changed", 409)
     _clean(home)
     metadata = {
-        "format": "atelier-workspace-2",
+        "format": "atelier-workspace-3",
         "product": VERSION,
         "created": utc(),
         "summary": counts,

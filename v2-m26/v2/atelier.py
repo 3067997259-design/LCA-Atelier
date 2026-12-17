@@ -13,7 +13,7 @@ import time
 SCRIPT = Path(__file__).resolve()
 sys.path.insert(0, str(SCRIPT.parent))
 
-from atelier2.common import (PORT, PRODUCT, ROOT, RUNTIME, Fault, atomic, check, directory, encode,  # noqa: E402
+from atelier2.common import (LEGACY_PORTS, PORT, PRODUCT, ROOT, RUNTIME, Fault, atomic, check, directory, encode,  # noqa: E402
                              fail, home_path, mark_edition, parse, plain, uid)
 from atelier2 import control  # noqa: E402
 
@@ -25,7 +25,7 @@ def _prepare_home():
     check(home.parent.is_dir(), "独立工作区的上级目录不存在，请检查路径。", "location")
     directory(home)
     if not (home / "workspace.json").is_file() and not (home / "atelier.sqlite").is_file():
-        known = {"edition.m25", "tmp", "instance.lock", "credentials", "launch", "instance.json"}
+        known = {"edition.m26", "tmp", "instance.lock", "credentials", "launch", "instance.json"}
         if any(e.name not in known for e in home.iterdir()):
             # Another authenticated launcher can have finished opening SQLite
             # since the first two existence checks. Keep rejecting foreign data.
@@ -41,7 +41,7 @@ def _prepare_home():
 def _port():
     value = os.environ.get("ATELIER_V2_PORT", str(PORT))
     check(re.fullmatch("[0-9]{4,5}", value) and 1024 <= int(value) <= 65535, "端口配置无效。")
-    check(int(value) not in (18740, 18840, 18940), "端口被旧版画室占用，请改用其他端口。", "legacy_port", 409)
+    check(int(value) not in LEGACY_PORTS, "端口被旧版画室占用，请改用其他端口。", "legacy_port", 409)
     return int(value)
 
 
@@ -58,6 +58,10 @@ def _spawn(home, *, retry_busy=True):
         check(home.resolve() != (ROOT / "data" / "atelier-v2").resolve(),
               "测试证书仅限显式隔离工作区。", "test_only", 409)
         env["ATELIER_TEST_CA"] = os.environ["ATELIER_TEST_CA"]
+    if "ATELIER_TEST_SLOW_MS" in os.environ:
+        check(home.resolve() != (ROOT / "data" / "atelier-v2").resolve(),
+              "慢单挂钟钩子仅限显式隔离工作区。", "test_only", 409)
+        env["ATELIER_TEST_SLOW_MS"] = os.environ["ATELIER_TEST_SLOW_MS"]
     args = [str(RUNTIME / "python" / "pythonw.exe"), "-I", "-B", "-X", "utf8", str(SCRIPT), "_serve", code]
     process = subprocess.Popen(args, env=env, cwd=PRODUCT, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

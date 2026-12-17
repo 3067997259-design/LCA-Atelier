@@ -110,13 +110,17 @@ def _public_contract(spec):
         operation=spec["kind"],
         fields=fields,
         output="one final image",
-        references=dict(allowed=spec["controls"]["max_refs"], selected=len(spec["refs"])),
+        references=dict(
+            allowed=spec["controls"]["max_refs"],
+            selected=len(spec["refs"]),
+            dynamic=bool(spec.get("dynamicRefs")),
+        ),
     )
 
 
 def compile_contracts(nodes, links, all_specs, frozen):
     for key, spec in all_specs.items():
-        if spec["kind"] != "text" and nodes[key]["data"]["aspect_ratio"] == "upstream":
+        if spec["kind"] not in ("text", "judge") and nodes[key]["data"].get("aspect_ratio") == "upstream":
             _bind(nodes, links, all_specs, frozen, key, spec)
     for key, spec in all_specs.items():
         if spec["kind"] != "text":

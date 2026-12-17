@@ -18,7 +18,7 @@ MAX_DIRECTORY_BYTES = 4 * 1024 * 1024
 PAGE_SIZE = 100
 MAX_PAGES = 3
 MAX_REFS = 8
-_PURPOSES = dict(actor="人物", wide="场景全景", close="局部", object="道具", style="画风")
+_PURPOSES = dict(actor="人物", wide="场景全景", close="局部", object="道具", style="画风", candidate="匿名候选图")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,255}")
 _RATIO = re.compile(r"^[1-9][0-9]?:[1-9][0-9]?$")
 _LEVEL = re.compile(r"^[A-Za-z0-9._-]{1,16}$")
@@ -41,7 +41,7 @@ def normalize_model(model):
 def target(base, kind, model):
     if kind == "catalog":
         return base + "/models"
-    if kind not in ("text", "image", "edit"):
+    if kind not in ("text", "image", "edit", "judge"):
         raise TransportError("provider_kind", "不支持的 Gemini 操作类型。")
     return base + "/models/" + normalize_model(model) + ":generateContent"
 
@@ -58,7 +58,7 @@ def _fields(kind, prompt, system, aspect_ratio, image_size, purposes, images):
     for label, data in zip(reference_labels(purposes), images, strict=True):
         parts.extend(({"text": label}, {"inlineData": {"mimeType": "image/png", "data": data}}))
     body = {"contents": [{"role": "user", "parts": parts}]}
-    if kind == "text":
+    if kind in ("text", "judge"):
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
     else:
@@ -75,19 +75,19 @@ def _fields(kind, prompt, system, aspect_ratio, image_size, purposes, images):
 
 def request_bytes(prompt, *, kind="image", system="", aspect_ratio="", image_size="", lengths=(), purposes=()):
     """Compute exact size before allocating base64 or accepting a reference set."""
-    if kind not in ("text", "image", "edit"):
+    if kind not in ("text", "image", "edit", "judge"):
         raise TransportError("provider_kind", "不支持的 Gemini 操作类型。")
     if not _text(prompt) or not (system == "" or _text(system)):
         raise TransportError("provider_prompt", "提示词不能为空，且最多 32000 字。")
     if ((aspect_ratio and not _RATIO.fullmatch(aspect_ratio))
             or (image_size and not _LEVEL.fullmatch(image_size))
-            or (kind == "text" and (aspect_ratio or image_size))
-            or (kind != "text" and system)):
+            or (kind in ("text", "judge") and (aspect_ratio or image_size))
+            or (kind not in ("text", "judge") and system)):
         raise TransportError("provider_parameters", "画幅比例或分辨率格式无效。")
     if (type(lengths) not in (list, tuple) or type(purposes) not in (list, tuple)
-            or len(lengths) != len(purposes) or len(lengths) > MAX_REFS or bool(lengths) != (kind == "edit")
+            or len(lengths) != len(purposes) or len(lengths) > MAX_REFS or bool(lengths) != (kind in ("edit", "judge"))
             or any(type(n) is not int or not 0 < n <= MAX_IMAGE for n in lengths)):
-        raise TransportError("provider_refs", f"参考图编辑需 1–{MAX_REFS} 张 PNG，每张不超过 24 MiB。")
+        raise TransportError("provider_refs", f"参考图/评审图需 1–{MAX_REFS} 张 PNG，每张不超过 24 MiB。")
     body = _fields(kind, prompt, system, aspect_ratio, image_size, purposes, [""] * len(lengths))
     total = len(encode(body).encode("utf-8")) + sum(4 * ((n + 2) // 3) for n in lengths)
     if total > MAX_REQUEST_BYTES:
@@ -220,7 +220,7 @@ def _dimension_note(image, aspect_ratio, image_size):
 
 
 def decode_body(raw, kind, key, *, aspect_ratio="", image_size=""):
-    data = _json(raw, MAX_TEXT_BODY if kind == "text" else MAX_IMAGE_BODY)
+    data = _json(raw, MAX_TEXT_BODY if kind in ("text", "judge") else MAX_IMAGE_BODY)
     request_id = safe_id(data.get("responseId"), key)
     usage = _numbers(data.get("usageMetadata"), _USAGE)
     count = _image_count(data)
@@ -232,7 +232,7 @@ def decode_body(raw, kind, key, *, aspect_ratio="", image_size=""):
         text, images = _final_parts(data)
         if _echo(text, key):
             _unknown("provider_echo", "响应包含异常凭据信息，已拦截。")
-        if kind == "text":
+        if kind in ("text", "judge"):
             if images or not _text(text):
                 _unknown("provider_text", "文字模型未返回有效文本。")
             result["text"] = text

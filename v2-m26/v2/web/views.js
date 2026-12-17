@@ -3,6 +3,7 @@ import {icon, ib, esc, stamp, hex, sizeOf, states, modes, fieldValue, kinds, sho
 import {thumb, chip} from './canvas.js';
 import * as models from './models.js';
 import * as contract from './contract.js';
+import * as semantic from './semantic.js';
 
 export const button = (act, glyph, label, cls = 'soft', extra = '') =>
   `<button type="button" class="${cls}" data-act="${act}" ${extra}>${glyph ? icon(glyph, 15) : ''}${esc(label)}</button>`;
@@ -59,6 +60,7 @@ export function inspector(s, node) {
       <p id="fieldNotice" class="warn" role="alert" hidden></p>
     </form>` : ''}
     ${spec.key === 'Request' ? button('focus-input', 'text', '聚焦底部输入框', 'soft full') : ''}
+    ${spec.key === 'SceneInput' ? button('semantic-scene', 'scene', '编辑场景与实时解析', 'soft full') : ''}
     <div id="modelInspector">${models.inspector(s, node)}</div>
     ${spec.key === 'References' || spec.key === 'Agent' ? `<div id="allowedRefs">${referencePanel(s, node)}</div>` : ''}
     <div class="section-title">端口连接</div>${ports}
@@ -304,6 +306,7 @@ export function runDetail(s, r) {
     ${r.error ? cherryError({message: r.error, code: r.code, node: r.errorNode}) : ''}
 
     <p class="run-text">${esc(r.request)}</p>
+    ${r.orderResolution ? `<div class="resolve-box">${semantic.renderResolutionCard(r.orderResolution)}</div>` : ''}
     ${Object.keys(r.context || {}).length ? raw(r.context, '场景上下文') : ''}
     ${r.parent ? button('history-open', 'back', '查看来源记录', 'plain', idAttr(r.parent)) : ''}
     ${choices.map(step => selectionTable(step, r)).join('')}
@@ -333,8 +336,9 @@ export function versions(s) {
     </div>
     <section class="live-card">
       <div>
-        <b>${icon('check', 17)} ${esc(activeId)} 正在线上运行</b>
-        <p>${esc(activeVer?.name || '')} · ${activeVer?.external ? '外部模型工作流' : '本地离线工作流'}</p>
+        <b>${icon('check', 17)} ${esc(activeId)} 正在线上运行 (epoch #${state.epoch})</b>
+        <p>${esc(activeVer?.name || '')} · ${state.capabilities?.target?.mode === 'external' ? '外发模型模式 (external)' : '本机零外发模式 (local)'} · 格式 ${esc((state.capabilities?.schemas || ['legacy']).join(' / '))}</p>
+        <p class="small">版本 Atelier ${esc(state.version)} · 工作区 ID <code>${esc(state.workspaceId || '')}</code></p>
       </div>
       <code>POST ${location.origin}/v1/renders</code>
     </section>

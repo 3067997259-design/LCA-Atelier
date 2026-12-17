@@ -14,7 +14,8 @@ from .common import (CARD_WIDTH, MAX_BRIEF, MAX_SIDE, MAX_PROMPT, Fault, check, 
 MAX_NODES = 36
 MAX_EDGES = 64
 MAX_DRAWS = 9
-NAMES = ("sample", "blank", "jury", "direct", "branch", "model", "rewrite", "reference", "layout")
+NAMES = ("sample", "blank", "jury", "direct", "branch", "model", "rewrite", "reference", "layout",
+         "scene-local", "scene-edit")
 
 
 def _point(p):
@@ -33,8 +34,11 @@ def _data(spec, supplied):
         caption = f["label"]
         if kind == "text":
             text_value(v, f["max"], caption, empty=f.get("optional", False), lines=f.get("multiline", False))
-            if key in ("preset", "skill", "model") and v:
+            if key in ("preset", "skill", "model", "model2", "model3", "styleSlot") and v:
                 identifier(v, caption)
+            if key == "objectSlots" and v:
+                ids_ = [identifier(k.strip(), "物件实体 ID") for k in v.split(",") if k.strip()]
+                check(len(set(ids_)) == len(ids_) <= 8, "固定物件槽位最多 8 项且不可重复")
             if key == "contextKeys" and v:
                 keys = [identifier(k.strip(), "上下文字段") for k in v.split(",") if k.strip()]
                 check(len(set(keys)) == len(keys) <= 16, "上下文字段不能重复，最多 16 项")
@@ -157,9 +161,10 @@ def _capacity(nodes, links, order, providers=None):
                   "text_capacity", node=key)
         if kind in ("LLM", "FixedText"):
             extra[key] = 0
-        if kind in ("Request", "References", "Switch", "Template", "Detail", "LLM", "FixedText", "Materials"):
+        if kind in ("Request", "SceneInput", "IdentityResolve", "AssetRetrieve", "AssetCompose",
+                    "References", "Switch", "Template", "Detail", "LLM", "FixedText", "Materials"):
             continue
-        if kind in ("Card", "Paint", "Agent"):
+        if kind in ("Card", "Paint", "Agent", "ScenePreview"):
             width = ((CARD_WIDTH, 768),) * params.get("count", 1)
         elif kind == "Generate":
             spec = (providers or {}).get(key)
@@ -176,7 +181,7 @@ def _capacity(nodes, links, order, providers=None):
                 width = width[::-1]
         elif kind == "Pick":
             width = (widths[sources["batch"]][params["index"]-1],)
-        elif kind == "Judge":
+        elif kind in ("Judge", "BlindAnonymize", "VisionJudge"):
             width = widths[sources["batch"]]
         else:
             pad = 2 * params["width"] if kind == "Frame" else 0
@@ -221,11 +226,14 @@ def normalize(graph, *, complete=False, providers=None):
         fail("请拆开循环 " + " → ".join(cycle.args[1]), "cycle", node=cycle.args[1][0])
     if complete:
         ends = {}
-        for kind in ("Request", "Output"):
-            found = [k for k, n in nodes.items() if n["type"] == PREFIX + kind]
-            check(len(found) == 1, f'必须恰好有一个「{describe(kind)["label"]}」节点',
-                  "boundary", node=found[-1] if found else None)
-            ends[kind] = found[0]
+        entry_found = [k for k, n in nodes.items() if n["type"] in (PREFIX + "Request", PREFIX + "SceneInput")]
+        check(len(entry_found) == 1, "必须恰好有一个「提示词输入」或「场景输入」节点",
+              "boundary", node=entry_found[-1] if entry_found else None)
+        ends["Entry"] = entry_found[0]
+        out_found = [k for k, n in nodes.items() if n["type"] == PREFIX + "Output"]
+        check(len(out_found) == 1, "必须恰好有一个「交付 PNG」节点",
+              "boundary", node=out_found[-1] if out_found else None)
+        ends["Output"] = out_found[0]
         for k, n in nodes.items():
             for x in ports(n, "inputs"):
                 check((k, x) in links, f"节点 {k} 的 {x} 端口还没接线", "unbound", node=k)
@@ -256,17 +264,23 @@ def normalize(graph, *, complete=False, providers=None):
 
 
 def draw_limit(nodes):
-    return sum(1 if n["type"] in (PREFIX + "Card", PREFIX + "Generate") else n["data"].get("count", 0) for n in nodes)
+    return sum(1 if n["type"] in (PREFIX + "Card", PREFIX + "Generate", PREFIX + "ScenePreview")
+               else n["data"].get("count", 0) for n in nodes)
 
 
 def portable(document):
-    """Accept only an Atelier graph export. No run data, identity or local paths."""
+    """Accept only an Atelier graph export. No run data, identity, secrets, or local paths."""
     keys = ("id", "name", "rev", "graph")
     fields(document, keys, keys, label="工作流文件")
     identifier(document["id"], "工作流 ID")
     text_value(document["name"], 40, "工作流名称")
     check(type(document["rev"]) is int and document["rev"] > 0, "工作流修订号无效", "revision_required")
-    return {**document, "graph": normalize(document["graph"])}
+    cleaned = normalize(document["graph"])
+    # Strip draft-only workspace pins / local material IDs notice; verify no embedded keys or paths
+    from .wire_formats import looks_like_key
+    raw_text = encode(cleaned)
+    check(not looks_like_key(raw_text), "导出文件不能包含密钥信息", "unsafe_field")
+    return {**document, "graph": cleaned}
 
 
 def execution_graph(g):
@@ -279,11 +293,24 @@ def execution_graph(g):
 
 def describe_graph(g):
     ns = g["nodes"]
-    def single(short):
-        return next(n["id"] for n in ns if n["type"] == PREFIX + short)
-    return dict(hash=digest(g), executionHash=digest(execution_graph(g)),
-                entry=single("Request"), exit=single("Output"),
-                nodes=len(ns), draws=draw_limit(ns), actions=[f'{n["id"]} · {TYPES[n["type"]]["label"]}' for n in ns])
+    entry = next(n for n in ns if n["type"] in (PREFIX + "Request", PREFIX + "SceneInput"))
+    exit_id = next(n["id"] for n in ns if n["type"] == PREFIX + "Output")
+    has_external = any(
+        n["type"] in (PREFIX + "Generate", PREFIX + "LLM")
+        or (n["type"] == PREFIX + "VisionJudge" and n["data"].get("judgeMode") == "model")
+        for n in ns
+    )
+    return dict(
+        hash=digest(g),
+        executionHash=digest(execution_graph(g)),
+        entry=entry["id"],
+        exit=exit_id,
+        supportsScene=entry["type"] == PREFIX + "SceneInput",
+        hasExternalBranch=has_external,
+        nodes=len(ns),
+        draws=draw_limit(ns),
+        actions=[f'{n["id"]} · {TYPES[n["type"]]["label"]}' for n in ns],
+    )
 
 
 def difference(a, b):
@@ -452,8 +479,11 @@ def edit(graph, op):
         g["edges"] = [e for e in g["edges"] if e["source"] not in ids and e["target"] not in ids]
     elif name == "connect":
         target_node = next((n for n in g["nodes"] if n["id"] == op["target"]), None)
-        if target_node and target_node["type"] == PREFIX + "Generate" and op["targetHandle"] == "ratio":
-            target_node["data"]["aspect_ratio"] = "upstream"
+        if target_node and target_node["type"] == PREFIX + "Generate":
+            if op["targetHandle"] == "ratio":
+                target_node["data"]["aspect_ratio"] = "upstream"
+            elif op["targetHandle"] == "refs":
+                target_node["data"]["refMode"] = "port"
         source_node = next((n for n in g["nodes"] if n["id"] == op["source"]), None)
         if (source_node and source_node["type"] == PREFIX + "LLM"
                 and target_node and target_node["type"] == PREFIX + "Generate"
@@ -476,7 +506,45 @@ def template(key):
     check(key in NAMES, "未找到工作流模板")
     if key == "blank":
         return {"nodes": [], "edges": []}
-    if key == "layout":
+    if key == "scene-local":
+        ns = [
+            node("SceneInput", "scene_in", 0, 80, defaultWorld="demo"),
+            node("IdentityResolve", "identity", 340, 80),
+            node("AssetRetrieve", "retrieve", 680, 80),
+            node("AssetCompose", "compose", 1020, 80),
+            node("ScenePreview", "preview", 1360, 80),
+            node("Output", "out", 1700, 80),
+        ]
+        wires = [
+            ("scene_in", "scene", "identity", "scene"),
+            ("identity", "scene", "retrieve", "scene"),
+            ("retrieve", "scene", "compose", "scene"),
+            ("retrieve", "refs", "compose", "refs"),
+            ("compose", "text", "preview", "text"),
+            ("compose", "refs", "preview", "refs"),
+            ("preview", "image", "out", "image"),
+        ]
+    elif key == "scene-edit":
+        ns = [
+            node("SceneInput", "scene_in", 0, 80, defaultWorld="demo"),
+            node("IdentityResolve", "identity", 340, 80),
+            node("AssetRetrieve", "retrieve", 680, 80),
+            node("AssetCompose", "compose", 1020, 80),
+            node("LLM", "rewrite", 1360, 0),
+            node("Generate", "paint", 1700, 80, refMode="port", requireRefs=True),
+            node("Output", "out", 2040, 80),
+        ]
+        wires = [
+            ("scene_in", "scene", "identity", "scene"),
+            ("identity", "scene", "retrieve", "scene"),
+            ("retrieve", "scene", "compose", "scene"),
+            ("retrieve", "refs", "compose", "refs"),
+            ("compose", "text", "rewrite", "text"),
+            ("rewrite", "text", "paint", "text"),
+            ("compose", "refs", "paint", "refs"),
+            ("paint", "image", "out", "image"),
+        ]
+    elif key == "layout":
         ns = [node("Request", "start", 0, 0),
               node("LLM", "rewrite", 340, 0, field="layout", readDownstream=True,
                    instruction="为这幅画拟定绘图提示词，选择合适的构图比例。"),

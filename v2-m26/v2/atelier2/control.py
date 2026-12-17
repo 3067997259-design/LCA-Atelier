@@ -6,7 +6,7 @@ import re
 import secrets
 from pathlib import Path
 
-from .common import Fault, check, encode, fail, home_path, parse, plain
+from .common import LEGACY_PORTS, Fault, check, encode, fail, home_path, parse, plain
 from .identity import owner_token, proof
 
 
@@ -20,7 +20,7 @@ def descriptor(home: Path):
         # This is discovery only. No HTTP command has been sent.
         fail("启动记录正被占用或已失效，请先诊断本机实例。", "stopped", 503)
     check(type(info) is dict and type(info.get("port")) is int and 1024 <= info["port"] <= 65535 and
-          info["port"] not in (18740, 18840, 18940) and
+          info["port"] not in LEGACY_PORTS and
           type(info.get("pid")) is int and type(info.get("instance")) is str and
           re.fullmatch("[a-f0-9]{32}", info["instance"]),
           "启动记录不完整，请再次双击启动。", "bad_instance", 503)

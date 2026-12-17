@@ -63,6 +63,10 @@ const glyphs = {
   globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z',
   bolt: 'M13 2 3 14h9l-1 8 10-12h-9l1-8Z',
+  scene: 'M3 6h18v12H3zM8 6v12M16 6v12M3 12h18',
+  identity: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 20a8 8 0 0 1 16 0',
+  compose: 'M4 6h7v5H4zM13 6h7v5h-7zM4 13h16v5H4z',
+  blind: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7ZM3 3l18 18',
   spin: 'M12 3a9 9 0 1 1-9 9',
 };
 
@@ -82,7 +86,7 @@ export const hex = s => esc(s?.slice(0, 8));
 export const sizeOf = x => `${x.width} × ${x.height}`;
 export const states = {queued: '排队中', running: '生成中', delivered: '已完成', rejected: '未通过', failed: '失败', unknown: '待核对', partial: '已暂停在文字'};
 export const modes = {check: '本地校验', api: '外部调用', preview: '画布试跑', step: '分步试跑', review: '重评', aggregate: '重汇总'};
-export const kinds = {text: '文本', image: '图像', batch: '候选组', ballots: '评票', png: 'PNG', enum: '枚举', bool: '布尔', string: '文字', number: '数值'};
+export const kinds = {text: '文本', image: '图像', batch: '候选组', ballots: '评票', png: 'PNG', scene: '场景包', refs: '有序参考', enum: '枚举', bool: '布尔', string: '文字', number: '数值'};
 export const short = t => t.split('.').at(-1);
 export const fieldValue = (field, value) => field?.options?.find(([v]) => v === value)?.[1] ?? (typeof value === 'boolean' ? (value ? '开启' : '关闭') : value);
 

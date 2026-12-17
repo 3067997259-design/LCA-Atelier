@@ -16,11 +16,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = "atelier2"
 
-from .common import HEX, Fault, check, encode, fail, mark_edition, parse, plain, sha, uid
-from .external_schema import TABLES
+from .common import HEX, Fault, atomic, check, encode, fail, mark_edition, parse, plain, sha, uid
+from .external_schema import TABLES_V2, TABLES_V3
 
-VERSION = 2
-FORMATS = {"atelier-workspace-1": 1, "atelier-workspace-2": 2}
+VERSION = 3
+FORMATS = {"atelier-workspace-1": 1, "atelier-workspace-2": 2, "atelier-workspace-3": 3}
 
 
 def _structure(db):
@@ -29,7 +29,7 @@ def _structure(db):
     return tuple((kind, name, table, " ".join(sql.split())) for kind, name, table, sql in rows)
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=4)
 def _expected(version):
     from .journal import SCHEMA
 
@@ -37,14 +37,17 @@ def _expected(version):
     # UNIQUE and FK constraints. No statements from an incoming backup are run.
     with closing(sqlite3.connect(":memory:")) as reference:
         reference.executescript(SCHEMA)
-        if version == VERSION:
-            for ddl in TABLES:
+        if version >= 2:
+            for ddl in TABLES_V2:
+                reference.execute(ddl)
+        if version >= 3:
+            for ddl in TABLES_V3:
                 reference.execute(ddl)
         return _structure(reference)
 
 
 def check_schema(db, version):
-    check(version in (1, VERSION) and db.execute("PRAGMA user_version").fetchone()[0] == version
+    check(version in (1, 2, VERSION) and db.execute("PRAGMA user_version").fetchone()[0] == version
           and _structure(db) == _expected(version),
           "数据库结构与配套程序不一致。请保留原件并核对备份版本。", "schema", 409)
 
@@ -56,8 +59,12 @@ def upgrade(db):
     check_schema(db, version)
     if version == VERSION:
         return
-    for ddl in TABLES:
-        db.execute(ddl)
+    if version < 2:
+        for ddl in TABLES_V2:
+            db.execute(ddl)
+    if version < 3:
+        for ddl in TABLES_V3:
+            db.execute(ddl)
     db.execute(f"PRAGMA user_version={VERSION}")
     check_schema(db, VERSION)
 
@@ -77,7 +84,7 @@ def _paths(snapshot, target):
           "请选择完整备份和已存在的目标父目录。", "restore_path", 409)
     check(not target.exists(), "目标必须是尚未使用的新文件夹。原有目录不能合并或覆盖。", "restore_exists", 409)
     from .common import legacy_home
-    check(not legacy_home(target.resolve()), "请在两个旧版工作区之外选择新目录。", "restore_path", 409)
+    check(not legacy_home(target.resolve()), "请在旧版工作区之外选择新目录。", "restore_path", 409)
     # A restored copy must never become part of its own backup or an active workspace.
     for p in target.parents:
         check(not p.samefile(snapshot) and not (p / "atelier.sqlite").exists()
@@ -100,8 +107,6 @@ def _manifest(snapshot, fingerprint):
     version = FORMATS[data["format"]]
     source = plain(snapshot / "atelier-v2")
     check(source.is_dir(), "备份中缺少 atelier-v2 目录。", "backup_missing", 409)
-    # Inventory comes from authenticated, bounded DB references. Do not resolve
-    # or copy paths provided by the manifest itself.
     counts, locks, files = _inventory(source, schema=version)
     check(encode(data.get("files")) == encode(files) and encode(data.get("summary")) == encode(counts)
           and encode(data.get("releaseLocks")) == encode(locks),
@@ -109,21 +114,35 @@ def _manifest(snapshot, fingerprint):
     return version, actual, (counts, locks, files)
 
 
-def _upgrade_copy(file):
-    with closing(sqlite3.connect(file.as_uri() + "?mode=rw", uri=True, isolation_level=None)) as db:
+def _finalize_restored(stage: Path, source_version: int) -> str:
+    """Upgrade schema if needed and assign a fresh public workspace_id for independent restore."""
+    db_file = stage / "atelier.sqlite"
+    new_wid = uid()
+    with closing(sqlite3.connect(db_file.as_uri() + "?mode=rw", uri=True, isolation_level=None)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA temp_store=MEMORY")
         db.execute("PRAGMA synchronous=FULL")
         db.execute("BEGIN IMMEDIATE")
         try:
-            upgrade(db)
+            if source_version < VERSION:
+                upgrade(db)
+            space = db.execute("SELECT value FROM meta WHERE k='space'").fetchone()[0]
+            old_wid_row = db.execute("SELECT value FROM meta WHERE k='workspace_id'").fetchone()
+            while old_wid_row and old_wid_row[0] == new_wid:
+                new_wid = uid()
+            db.execute("INSERT OR REPLACE INTO meta(k,value) VALUES('workspace_id',?)", (new_wid,))
             db.execute("COMMIT")
         except BaseException:
             if db.in_transaction:
                 db.execute("ROLLBACK")
             raise
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    for suffix in ("-wal", "-shm", "-journal"):
+        (stage / ("atelier.sqlite" + suffix)).unlink(missing_ok=True)
+    ws_data = {"application": "atelier-v2", "space": space, "workspace_id": new_wid}
+    atomic(stage / "workspace.json", encode(ws_data).encode("utf-8"), replace=True)
+    return new_wid
 
 
 def _restore(snapshot, target, apply, fingerprint):
@@ -134,7 +153,7 @@ def _restore(snapshot, target, apply, fingerprint):
     version, actual, inventory = _manifest(snapshot, fingerprint)
     counts, locks, files = inventory
     total = sum(_owned(source / name) for name in files)
-    required = total + (_owned(source / "atelier.sqlite") + 2**20 if version == 1 else 0)
+    required = total + (_owned(source / "atelier.sqlite") + 2**20)
     check(shutil.disk_usage(target.parent).free >= required, "还原目标磁盘空间不足。", "backup_space", 409)
     result = dict(ok=True, sourceSchema=version, schema=VERSION, applied=apply, manifestSha256=actual,
                   files=len(files), bytes=total, **counts, providerCredentialsCopied=False,
@@ -146,18 +165,16 @@ def _restore(snapshot, target, apply, fingerprint):
     _copy_files(source, stage, files)
     check(_inventory(stage, schema=version) == inventory,
           "写入的副本与备份不一致，已停止。", "restore_changed", 409)
-    if version == 1:
-        _upgrade_copy(stage / "atelier.sqlite")
-        after, checked, copied = _inventory(stage)
-        check(checked == locks and all(after[k] == v for k, v in counts.items())
-              and copied == files | {"atelier.sqlite": copied["atelier.sqlite"]},
-              "升级结果与首版备份不一致，已停止。", "restore_changed", 409)
+    new_wid = _finalize_restored(stage, version)
+    after, checked, _ = _inventory(stage, schema=VERSION)
+    check(checked == locks and all(after[k] == v for k, v in counts.items() if k in after),
+          "恢复后复核与备份不一致，已停止。", "restore_changed", 409)
     check(_sha(snapshot / "manifest.json") == actual and not plain(stage / "provider-vault").exists(),
           "清单或恢复副本发生改变，已停止。", "restore_changed", 409)
     _paths(snapshot, target)
-    # On Windows, rename to an existing destination fails, even if it is empty.
     mark_edition(stage)
     os.rename(stage, target)
+    result["restoredWorkspaceId"] = new_wid
     return result
 
 
@@ -186,7 +203,6 @@ def main():
         print(json.dumps(dict(error.body, ok=False), ensure_ascii=True, allow_nan=False) if args.json else str(error))
         return 1
     if args.json:
-        # A native pipe can use CP936 on Windows PowerShell, even with -X utf8.
         print(json.dumps(result, ensure_ascii=True, allow_nan=False, sort_keys=True, separators=(",", ":")))
     else:
         print("已恢复到新目录" if args.apply else "预演通过，尚未写入")
@@ -194,8 +210,8 @@ def main():
         print("清单 SHA-256", result["manifestSha256"])
         print(f"数据库 v{result['sourceSchema']} → v{VERSION}，发布 {result['active']}，"
               f"{result['drafts']} 份草稿，{result['runs']} 笔运行。")
-        if result["sourceSchema"] == 1:
-            print("旧发布只供复领。请在新版中核对草稿，预演并重新发布后再接新单。")
+        if args.apply:
+            print("新公开工作区 ID", result.get("restoredWorkspaceId", ""))
         print("如需外发，请先核对旧记录，再重新配置供应商密钥和外发权限。")
     return 0
 

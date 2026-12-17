@@ -104,17 +104,18 @@ def normalize_base(url, *, ca=None, protocol=OPENAI):
     return "https://" + authority + path
 
 
-def check_proxy(proxy_mode="auto", proxy_port=0, proxy_host="127.0.0.1", ca=None):
-    """Validate proxy mode & optional manual endpoint. Supports all protocols."""
+def check_proxy(proxy_mode="direct", proxy_port=0, proxy_host="127.0.0.1", ca=None):
+    """Validate proxy mode & optional manual endpoint. Option A: default direct."""
     if proxy_mode not in net_proxy.MODES:
-        raise TransportError("provider_proxy_policy", "代理模式仅支持 auto、manual 或 direct。")
-    if ca is not None:
-        return
+        raise TransportError("provider_proxy_policy", "代理模式仅支持 direct、manual 或 auto。")
     if proxy_mode == "manual":
         if type(proxy_port) is not int or not 1 <= proxy_port <= 65535:
             raise TransportError("provider_proxy_policy", "手动代理需要有效的端口号（1–65535）。")
-        if not net_proxy._clean_host(proxy_host or "127.0.0.1"):
+        cleaned = net_proxy._clean_host(proxy_host or "127.0.0.1")
+        if not cleaned:
             raise TransportError("provider_proxy_policy", "手动代理主机地址无效。")
+        if ca is not None and cleaned != "127.0.0.1":
+            raise TransportError("provider_proxy_policy", "隔离测试仅允许本机 127.0.0.1 模拟代理。")
 
 
 def check_key(key, *, ca=None):
@@ -266,7 +267,9 @@ def _dial(parts, ca, deadline, proxy_addr=None):
         host = parts.hostname
         target_port = parts.port or 443
         if proxy_addr:
-            if ca is not None or parts.scheme != "https":
+            if parts.scheme != "https":
+                _bad_target()
+            if ca is not None and (proxy_addr[0] != "127.0.0.1" or host != "127.0.0.1"):
                 _bad_target()
         else:
             candidates = _resolve(host, target_port, deadline, ca is not None)
@@ -398,7 +401,7 @@ def _exchange(sock, parts, key, content_type, body, obj, deadline, final_gate):
     is_directory = kind == "catalog"
     limit = (gemini.MAX_DIRECTORY_BYTES if (is_directory and is_native) else
              MAX_DIRECTORY_BYTES if is_directory else
-             MAX_TEXT_BODY if kind == "text" else MAX_IMAGE_BODY)
+             MAX_TEXT_BODY if kind in ("text", "judge") else MAX_IMAGE_BODY)
     timer = threading.Timer(max(0, deadline - time.monotonic()), _stop, (sock,))
     timer.daemon = True
     try:
@@ -459,7 +462,7 @@ def _exchange(sock, parts, key, content_type, body, obj, deadline, final_gate):
 
 
 def submit(prepared, key, *, timeout=180, ca=None, before_send=None, final_gate=None,
-           proxy_mode="auto", proxy_port=0, proxy_host="127.0.0.1"):
+           proxy_mode="direct", proxy_port=0, proxy_host="127.0.0.1"):
     if type(timeout) not in (int, float) or not 0 < timeout <= _MAX_TIMEOUT or not math.isfinite(timeout):
         raise TransportError("provider_timeout", "超时设置需在 1–600 秒之间。")
     check_key(key, ca=ca)
@@ -486,7 +489,7 @@ def _send(obj, key, content_type, body, ca, deadline, before_send, final_gate, p
 
 
 def list_models(base, key, *, protocol=GEMINI, pages=2, timeout=20, ca=None, before_send=None, final_gate=None,
-                proxy_mode="auto", proxy_port=0, proxy_host="127.0.0.1"):
+                proxy_mode="direct", proxy_port=0, proxy_host="127.0.0.1"):
     """Fetch available model list for either Gemini or OpenAI-compatible endpoints."""
     _check_protocol(protocol)
     if type(pages) is not int or not 1 <= pages <= gemini.MAX_PAGES:

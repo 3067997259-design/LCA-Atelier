@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import capabilities, contracts, gemini, net_proxy, outbound, structure, transport
+from . import capabilities, contracts, experiments, gemini, net_proxy, outbound, semantics, structure, transport
 from .catalog import PREFIX
 from .common import RUN_ID, Fault, check, encode, fail, fields, identifier, parse, plain, sha, text_value, uid, utc
 from .provider_data import Registry, bounded, latest, material, setting, store, update, verified
@@ -110,7 +110,7 @@ class Providers(Registry):
         with self.db.tx(False) as tx:
             items = {
                 k + "s": [self.public(entry) for entry in latest(self.db, tx, k)]
-                for k in ("connection", "model", "preset", "permission", "skill")
+                for k in ("connection", "model", "preset", "permission", "judge_permission", "skill")
             }
             materials = [
                 material(self.db, tx, *r)
@@ -365,7 +365,77 @@ class Providers(Registry):
             )
         return dict(output, action=a["id"], run=a["run"], node=a["node"], port="text")
 
+    def _resolve_judge(self, tx, n):
+        data = n["data"]
+        model_keys = [data.get(k, "") for k in ("model", "model2", "model3") if data.get(k, "")]
+        check(1 <= len(model_keys) <= 3, "多模态评委需配置 1–3 席模型。", "no_binding", 409)
+        seats = []
+        for idx, mk in enumerate(model_keys, 1):
+            m = setting(self.db, tx, "model", mk)
+            c = setting(self.db, tx, "connection", m["connection"])
+            check(c["enabled"] and m["enabled"] and self.configured(c),
+                  f"评委席位 {idx} 的服务商或模型未启用或缺少 API Key。", "disabled", 409)
+            jp_id = self.judge_permission_id(c["id"])
+            jp = setting(self.db, tx, "judge_permission", jp_id, optional=True)
+            check(
+                jp is not None and jp["enabled"] and jp.get("allowCandidates", False),
+                f"服务商「{c['name']}」缺少独立的视觉评审许可（生图素材许可不自动扩展为评审许可）。",
+                "judge_denied",
+                409,
+            )
+            url = transport.target(c["base"], "judge", m["modelId"], c["protocol"])
+            proxy_mode = net_proxy.normalize_mode(c.get("proxyMode"), c.get("proxyPort", 0))
+            seats.append(dict(
+                seat=f"model_seat_{idx}",
+                protocol=c["protocol"],
+                connection=c["id"],
+                connectionRev=c["rev"],
+                connectionName=c["name"],
+                target=url,
+                timeout=c["timeout"],
+                environment=c["environment"],
+                keyRef=c["credential"][:8],
+                modelRef=m["id"],
+                modelRev=m["rev"],
+                model=m["modelId"],
+                modelName=m["name"],
+                proxyMode=proxy_mode,
+                proxyHost=c.get("proxyHost", "127.0.0.1"),
+                proxyPort=c.get("proxyPort", 0),
+                judgePermissionRev=jp["rev"],
+            ))
+        return dict(
+            node=n["id"],
+            kind="judge",
+            test=bool(self.ca),
+            protocol=seats[0]["protocol"],
+            connection=seats[0]["connection"],
+            connectionRev=seats[0]["connectionRev"],
+            connectionName=seats[0]["connectionName"],
+            target=seats[0]["target"],
+            timeout=sum(s["timeout"] for s in seats),
+            environment=seats[0]["environment"],
+            modelRef=seats[0]["modelRef"],
+            modelRev=seats[0]["modelRev"],
+            model=seats[0]["model"],
+            modelName=seats[0]["modelName"],
+            rubric=data.get("rubric", ""),
+            seats=seats,
+            refs=[],
+            size="",
+            quality="",
+            aspect_ratio="",
+            image_size="",
+            prefix="",
+            pattern="{text}",
+            field="text",
+            system="",
+            contextKeys=[],
+        )
+
     def _resolve(self, tx, n, refs):
+        if n["type"] == PREFIX + "VisionJudge":
+            return self._resolve_judge(tx, n)
         data = n["data"]
         preset_key = data.get("preset", "")
         model_key = data.get("model", "")
@@ -381,7 +451,9 @@ class Providers(Registry):
         c = setting(self.db, tx, "connection", m["connection"])
         check(c["enabled"] and m["enabled"] and self.configured(c),
               "所选服务商或模型未启用，或尚未填写 API Key。", "disabled", 409)
-        kind = "text" if n["type"] == PREFIX + "LLM" else ("edit" if refs else "image")
+        dynamic_refs = n["type"] == PREFIX + "Generate" and data.get("refMode") == "port"
+        require_refs = bool(data.get("requireRefs", False)) if dynamic_refs else False
+        kind = "text" if n["type"] == PREFIX + "LLM" else ("edit" if (refs or require_refs) else "image")
         if kind == "text":
             check(m["capability"] == "text", "LLM 改写节点需要选择文字模型。", "capability")
         else:
@@ -396,7 +468,7 @@ class Providers(Registry):
             overrides["aspect_ratio"] = next((r for r in m.get("aspect_ratios", [""]) if r), "1:1")
         params, sources = capabilities.resolve(m, p, overrides)
         card = capabilities.describe(m)
-        if kind == "edit":
+        if kind == "edit" and not dynamic_refs:
             check(len(refs) <= max(card["max_refs"], 1),
                   f"该模型最多支持 {card['max_refs']} 张参考图。", "provider_refs")
         try:
@@ -407,6 +479,8 @@ class Providers(Registry):
         spec = dict(
             node=n["id"],
             kind=kind,
+            dynamicRefs=dynamic_refs,
+            requireRefs=require_refs,
             test=bool(self.ca),
             protocol=c["protocol"],
             connection=c["id"],
@@ -452,10 +526,19 @@ class Providers(Registry):
             ref["permissionRev"] = perm["rev"]
         return spec
 
-    def _permission_for(self, tx, ref, conn):
-        """Workspace materials are usable by enabled configured providers unless explicitly blocked."""
+    def _permission_for(self, tx, ref, conn, *, explicit_required=False):
+        """Check material outbound permission. Revocation always wins; semantic/external requires explicit grant."""
         key = self.permission_id(conn["id"], ref["id"], ref["version"])
         permission = setting(self.db, tx, "permission", key, optional=True)
+        if explicit_required:
+            check(
+                permission is not None and permission["enabled"]
+                and permission["sha256"] == ref["image"]["sha256"],
+                f"参考图「{ref['label']} v{ref['version']}」未获发往 {conn['name']} 的显式外发许可或已撤销。",
+                "material_denied",
+                409,
+            )
+            return {"rev": permission["rev"]}
         if permission and not permission["enabled"]:
             fail(f"参考图「{ref['label']} v{ref['version']}」已禁止发往 {conn['name']}。", "material_denied", 409)
         return {"rev": permission["rev"] if permission else 0}
@@ -508,7 +591,10 @@ class Providers(Registry):
                             tx, n["data"]["pinnedAction"], n["data"]["pinnedHash"], n["data"], strict_trace=False
                         )
                 for current, n in work.items():
-                    if n["type"] in EXTERNAL_TYPES and current not in frozen:
+                    is_ext = n["type"] in EXTERNAL_TYPES or (
+                        n["type"] == PREFIX + "VisionJudge" and n["data"].get("judgeMode") == "model"
+                    )
+                    if is_ext and current not in frozen:
                         group = [dict(r) for r in refs.get(links.get((current, "text")), [])]
                         providers[current] = self._resolve(tx, n, group)
                 contracts.compile_contracts(nodes, wiring, providers, frozen)
@@ -527,6 +613,20 @@ class Providers(Registry):
         }
 
     def _still_valid(self, tx, spec, *, publishing=False):
+        if spec.get("kind") == "judge":
+            for s in spec.get("seats", []):
+                c = setting(self.db, tx, "connection", s["connection"])
+                m = setting(self.db, tx, "model", s["modelRef"])
+                check(
+                    c["enabled"] and m["enabled"] and self.configured(c)
+                    and c["id"] == m["connection"] and s["model"] == m["modelId"]
+                    and s["environment"] == self.environment and s["protocol"] == c["protocol"],
+                    "视觉评委的服务商或模型已变化，请重新核对。", "disabled", 409,
+                )
+                jp = setting(self.db, tx, "judge_permission", self.judge_permission_id(c["id"]), optional=True)
+                check(jp is not None and jp["enabled"] and jp.get("allowCandidates", False),
+                      f"服务商「{c['name']}」的视觉评审许可已撤销。", "judge_denied", 409)
+            return setting(self.db, tx, "connection", spec["connection"])
         if spec.get("skill"):
             selected = setting(self.db, tx, "skill", spec["skill"]["id"])
             check(selected["enabled"], "绑定的 Skill 已停用。", "skill_changed", 409)
@@ -540,11 +640,13 @@ class Providers(Registry):
             and c["id"] == m["connection"]
             and spec["model"] == m["modelId"]
             and spec["environment"] == self.environment
-            and spec["protocol"] == c["protocol"],
+            and spec["protocol"] == c["protocol"]
+            and c["rev"] == spec["connectionRev"],
             "服务商或模型配置已变化，请重新检查。", "disabled", 409,
         )
+        explicit_req = bool(spec.get("dynamicRefs"))
         for ref in spec["refs"]:
-            self._permission_for(tx, ref, c)
+            self._permission_for(tx, ref, c, explicit_required=explicit_req)
         return c
 
     def check_frozen(self, bundle):
@@ -561,25 +663,32 @@ class Providers(Registry):
 
     def preflight(self, item):
         stop = self.stop_at(item["id"]) if item["mode"] == "step" else None
-        impact = self.projection(item["bundle"], item["body"], stop)
+        order_res = item.get("orderResolution")
+        impact = self.projection(item["bundle"], item["body"], stop, resolution=order_res)
+        external_conns = []
         for part in impact["actions"]:
-            spec = item["bundle"]["lock"]["providers"][part["node"]]
             try:
-                for ref in spec["refs"]:
+                for ref in part.get("refs", []):
                     self.check_material(ref)
                 with self.db.tx(False) as tx:
                     self._live(tx, item["id"])
-                    self.secret(tx, self._still_valid(tx, spec))
+                    conn = self._still_valid(tx, part)
+                    if part.get("dynamicRefs"):
+                        external_conns.append(conn)
+                    self.secret(tx, conn)
             except Fault as err:
                 err.body["node"] = part["node"]
                 raise
+        if order_res:
+            with self.db.tx(False) as tx:
+                semantics.check_live_revocations(self.db, tx, order_res, external_conns, archive=self.archive)
 
     @staticmethod
-    def projection(bundle, body, stop=None):
-        return outbound.project(bundle["graph"], bundle["lock"], body, stop)
+    def projection(bundle, body, stop=None, *, resolution=None):
+        return outbound.project(bundle["graph"], bundle["lock"], body, stop, resolution=resolution)
 
-    def estimate(self, doc, bundle, body, stop):
-        impact = self.projection(bundle, body, stop)
+    def estimate(self, doc, bundle, body, stop, *, resolution=None):
+        impact = self.projection(bundle, body, stop, resolution=resolution)
         prefix = str(int(time.time()) + 600) + "." + uid()
         token = prefix + "." + self._sign(doc["id"], doc["rev"], bundle, body, prefix, stop)
         return dict(
@@ -694,7 +803,11 @@ class Providers(Registry):
             "SELECT count(DISTINCT run) FROM external_actions WHERE grant_id=? AND state IN ('reserved','sending')",
             (g["id"],),
         ).fetchone()[0]
-        check(activate or active < valve["maxParallel"], "当前并发已满，请稍后重试。", "concurrency", 429)
+        if not activate:
+            g_usage = usage(tx, g["id"])
+            used_grant = sum(g_usage[k] for k in ("reserved", "confirmed", "unknown"))
+            check(used_grant + required <= g["cap"], "该发布版本的授权额度已用尽。", "budget", 429)
+            check(active < min(valve["maxParallel"], g["parallel"]), "当前并发已满，请稍后重试。", "concurrency", 429)
         return g
 
     def switch(self, tx, version, action, grant):
@@ -718,26 +831,37 @@ class Providers(Registry):
         else:
             self._api_grant(tx, version["id"], bundle, len(specs), activate=True)
 
-    def reserve(self, tx, item, *, permit=None):
+    def reserve(self, tx, item, *, permit=None, resolution=None):
         bundle = item["bundle"]
         self.assert_current(tx)
         stop = (permit or {}).get("stopAt")
-        impact = self.projection(bundle, item["body"], stop)
+        impact = self.projection(bundle, item["body"], stop, resolution=resolution)
         if item["mode"] == "api":
             grant = self._api_grant(tx, item["release"], bundle, impact["count"])
         else:
             grant = self._manual(tx, item, permit, impact)
-        for seq, part in enumerate(impact["actions"], 1):
-            spec = bundle["lock"]["providers"][part["node"]]
-            self._still_valid(tx, spec, publishing=item["mode"] != "api")
+        seq = 0
+        for part in impact["actions"]:
+            base_spec = dict(bundle["lock"]["providers"][part["node"]])
+            if base_spec.get("dynamicRefs"):
+                base_spec["refs"] = part["refs"]
+                base_spec["kind"] = part["kind"]
+                if base_spec["protocol"] == capabilities.GOOGLE:
+                    base_spec["referenceLabels"] = part.get("referenceLabels", [])
+                base_spec["target"] = transport.target(
+                    setting(self.db, tx, "connection", base_spec["connection"])["base"],
+                    base_spec["kind"], base_spec["model"], base_spec["protocol"]
+                )
+            self._still_valid(tx, base_spec, publishing=item["mode"] != "api")
+            seq += 1
             row = dict(
-                id=uid(), run=item["id"], node=spec["node"], seq=seq, grant_id=grant["id"],
-                kind=spec["kind"], connection=spec["connection"], created=utc(), updated=utc(),
-                state="reserved", spec=encode(spec), digest=None, request=None, receipt=None,
+                id=uid(), run=item["id"], node=base_spec["node"], seq=seq, grant_id=grant["id"],
+                kind=base_spec["kind"], connection=base_spec["connection"], created=utc(), updated=utc(),
+                state="reserved", spec=encode(base_spec), digest=None, request=None, receipt=None,
                 original=None, raw_size=None, image=None, output=None, fault=None,
             )
             store(self.db, tx, "external_actions", row)
-            self.audit(tx, row["id"], "reserved", dict(run=item["id"], node=spec["node"], grant=grant["id"]))
+            self.audit(tx, row["id"], "reserved", dict(run=item["id"], node=base_spec["node"], grant=grant["id"]))
 
     def _transition(self, tx, raw, state, **change):
         row = verified(self.db, "external_actions", raw)
@@ -852,15 +976,27 @@ class Providers(Registry):
         self._finish_action(key, "confirmed", image=encode(image))
         return image
 
-    def invoke(self, ctx, brief, ratio=None):
-        spec = ctx.lock["providers"][ctx.current]
-        effective = contracts.actual_ratio(spec, ratio)
-        text = brief["text"]
-        prompt = outbound.assemble(spec, text, ctx.body)
+    def invoke(self, ctx, brief, ratio=None, refs_port=None):
+        base_spec = ctx.lock["providers"][ctx.current]
         with self.db.tx(False) as tx:
+            raw_peek = tx.execute(
+                "SELECT * FROM external_actions WHERE run=? AND node=?", (ctx.run, ctx.current)
+            ).fetchone()
+            action_peek = read_action(self.db, raw_peek)
+            spec = action_peek["spec"]
+            if base_spec.get("dynamicRefs"):
+                check(refs_port is not None and refs_port.get("kind") == "refs",
+                      "参考图端口缺少有效数据。", "material_missing", 409)
+                expected_hashes = [r["image"]["sha256"] for r in spec["refs"]]
+                actual_hashes = [r["sha256"] for r in refs_port["items"]]
+                check(expected_hashes == actual_hashes,
+                      "执行时选中的参考图顺序或内容与接单快照不一致，已停止。", "asset_mismatch", 409)
             raw, cfg = self._authorized(tx, ctx, spec)
             key = raw["id"]
             credential = self.secret(tx, cfg)
+        effective = contracts.actual_ratio(spec, ratio)
+        text = brief["text"]
+        prompt = outbound.assemble(spec, text, ctx.body)
         ctx.note.update(action=key, target=spec["target"], model=spec["model"], test=spec["test"])
         started = time.monotonic()
         try:
@@ -880,6 +1016,8 @@ class Providers(Registry):
                     self.check_material(ref)
                 with self.db.tx() as tx:
                     row, conn = self._authorized(tx, ctx, spec)
+                    if ctx.order_resolution and spec.get("dynamicRefs"):
+                        semantics.check_live_revocations(self.db, tx, ctx.order_resolution, [conn], archive=self.archive)
                     check(hmac.compare_digest(credential, self.secret(tx, conn)), "API Key 已变化。", "no_key", 409)
                     self._transition(tx, row, "sending", digest=request["digest"], request=encode(safe))
                     self.advance(tx)
@@ -891,6 +1029,8 @@ class Providers(Registry):
                     try:
                         with self.db.tx(False) as tx:
                             _, conn = self._authorized(tx, ctx, spec, state="sending")
+                            if ctx.order_resolution and spec.get("dynamicRefs"):
+                                semantics.check_live_revocations(self.db, tx, ctx.order_resolution, [conn], archive=self.archive)
                             check(hmac.compare_digest(credential, self.secret(tx, conn)),
                                   "API Key 已变化。", "no_key", 409)
                     except Fault as issue:
@@ -901,7 +1041,7 @@ class Providers(Registry):
 
             answer = transport.submit(
                 request, credential, timeout=spec["timeout"],
-                proxy_mode=spec.get("proxyMode", "auto"),
+                proxy_mode=spec.get("proxyMode", "direct"),
                 proxy_port=spec.get("proxyPort", 0),
                 proxy_host=spec.get("proxyHost", "127.0.0.1"),
                 ca=self.ca, before_send=before_send, final_gate=final_gate,
@@ -931,7 +1071,9 @@ class Providers(Registry):
         ctx.note["receipt"] = receipt
         if spec["kind"] == "text":
             try:
-                output = outbound.selected_text(answer, spec, ctx.body, text)
+                output = outbound.selected_text(
+                    answer, spec, ctx.body, text, semantic_hash=brief.get("semanticHash", "")
+                )
             except Fault as problem:
                 self._finish_action(key, "confirmed", receipt=encode(receipt),
                                     output=encode({"response": answer["text"]}), fault=encode(problem.body))
@@ -954,18 +1096,98 @@ class Providers(Registry):
         if learned:
             try:
                 capabilities.save_override(self.home, spec["protocol"], spec["model"], learned, verified=True)
-            except OSError:
+            except Exception:
                 pass
         ctx.count("draws")
+        return {"image": dict(image, id=uid(), run=ctx.run, job=ctx.job, node=ctx.current, slot=0, action=key)}
+
+    def invoke_vision_judge(self, ctx, batch, data, aliases, alias_to_idx):
+        """E4 Replaceable Multimodal Vision Judge — sends stripped anonymous PNG bytes to 1–3 seats."""
+        spec = ctx.lock["providers"][ctx.current]
+        with self.db.tx(False) as tx:
+            raw, _ = self._authorized(tx, ctx, spec)
+            key = raw["id"]
+        anon_items = batch.get("anonItems")
+        if anon_items:
+            cand_blobs = [self.archive.data(it["image"]) for it in anon_items]
+        else:
+            cand_blobs = [experiments._strip_png(self.archive.get(batch["items"][alias_to_idx[al]])) for al in aliases]
+        purposes = tuple("candidate" for _ in cand_blobs)
+        prompt = (
+            f"请对以下匿名候选图（代号：{', '.join(aliases)}）独立评审。\n"
+            f"评审准则：{spec.get('rubric', '从身份一致、构图与氛围综合打分。')}\n"
+            f"请仅返回 JSON：{{\"scores\":{{{', '.join(f'\"{a}\":0' for a in aliases)}}},"
+            f"\"reasons\":{{{', '.join(f'\"{a}\":\"...\"' for a in aliases)}}},\"rejectAll\":false}}"
+        )
+        seats_out = []
+        sent_any = False
+        for s_spec in spec["seats"]:
+            cred = None
+            try:
+                with self.db.tx(False) as tx:
+                    c = setting(self.db, tx, "connection", s_spec["connection"])
+                    self._still_valid(tx, spec)
+                    cred = self.secret(tx, c)
+                req = transport.prepare(
+                    c["base"], "judge", s_spec["model"], prompt,
+                    protocol=s_spec["protocol"], system="你是独立视觉评审，仅返回严格 JSON。",
+                    refs=cand_blobs, purposes=purposes, ca=self.ca,
+                )
+                def _before():
+                    nonlocal sent_any
+                    if not sent_any:
+                        with self.db.tx() as tx:
+                            r_row, _ = self._authorized(tx, ctx, spec)
+                            self._transition(tx, r_row, "sending", digest=req["digest"],
+                                             request=encode({"aliases": aliases, "candSha": [sha(b) for b in cand_blobs]}))
+                            self.advance(tx)
+                        sent_any = True
+                @contextmanager
+                def _gate():
+                    with self.send_lock:
+                        with self.db.tx(False) as tx:
+                            self._authorized(tx, ctx, spec, state="sending")
+                        ctx.count("external")
+                        ctx.count("judges")
+                        yield
+                ans = transport.submit(
+                    req, cred, timeout=s_spec["timeout"],
+                    proxy_mode=s_spec.get("proxyMode", "direct"),
+                    proxy_port=s_spec.get("proxyPort", 0),
+                    proxy_host=s_spec.get("proxyHost", "127.0.0.1"),
+                    ca=self.ca, before_send=_before, final_gate=_gate,
+                )
+                verdict = experiments.parse_vision_verdict(ans["text"], aliases)
+                seats_out.append({
+                    "seat": s_spec["seat"], "kind": "model", "model": s_spec["model"],
+                    "status": "ok", "requestId": ans.get("requestId"), **verdict,
+                })
+            except (transport.TransportError, Fault) as exc:
+                msg = exc.message if isinstance(exc, transport.TransportError) else str(exc)
+                code = exc.code if isinstance(exc, transport.TransportError) else exc.code
+                seats_out.append({
+                    "seat": s_spec["seat"], "kind": "model", "model": s_spec["model"],
+                    "status": "abstained", "code": code, "error": msg,
+                })
+            finally:
+                cred = None
+        if sent_any:
+            self._finish_action(key, "confirmed", output=encode({"seats": seats_out}))
+        else:
+            self._finish_action(key, "released", fault=encode({"code": "judge_unsent"}))
+        ctx.note.update(judgeMode="model", simulated=False, seats=seats_out,
+                        candidateHashes=[sha(b) for b in cand_blobs])
         return {
-            "image": dict(image, id=uid(), run=ctx.run, job=ctx.job, node=ctx.current, slot=0, action=key)
+            "kind": "ballots", "vision": True, "judgeMode": "model",
+            "aliases": aliases, "aliasToIndex": alias_to_idx,
+            "batch": batch, "seats": seats_out,
         }
 
     def check_probe(self, run, *, planning=False):
-        """Legacy probe verifier (optional in v2.5 when publishing with explicit trial verification)."""
+        """Verify same-revision trial probe completed cleanly across all external actions."""
         bundle = run["bundle"]
         specs = bundle["lock"].get("providers", {})
-        projection = self.projection(bundle, run["body"])
+        projection = self.projection(bundle, run["body"], resolution=run.get("orderResolution"))
         actions = self.actions(run["id"])
         trace = {e["id"]: e for e in run["trace"] if e["status"] == "completed"}
         check(set(specs) - set(projection["skipped"]) == {a["node"] for a in actions},

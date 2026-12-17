@@ -8,13 +8,14 @@ import sqlite3
 import sys
 import threading
 
-from . import VERSION, engine, graph, media, net_proxy
+from . import VERSION, engine, experiments, graph, media, net_proxy, scene_contract, semantics
 from .catalog import TYPES
 from .common import (ALIAS, HEX, IDEM, RUN_ID, Fault, check, check_request, digest, fail, fields)
 from .journal import Journal, _expect
+from .provider_data import setting
 from .providers import Providers
 
-EXAMPLE = "桃子的视角，图书馆书架间，晴汐踮起脚尖去够一本高处的书。"
+EXAMPLE = "从桃子的视角看向两排书架之间，晴汐正踮起脚去够高处的一本书。"
 LIVE = ("queued", "running")
 
 
@@ -44,6 +45,8 @@ class Studio:
         self.stopping = threading.Event()
         try:
             self.providers = self.archive.providers = Providers(home, self.db, self.archive, self.stopping)
+            self.semantic = semantics.SemanticLibrary(self.db, self.archive, self.providers)
+            self.experiments = experiments.ExperimentLab(self.db, self.archive, self)
             self.implementation = media.implementation()
             current, old = self.db.route()
             if old is None:
@@ -63,8 +66,6 @@ class Studio:
         self.db.close()
 
     def _perform(self, id):
-        # Covers failures before dispatch and after a potentially successful commit,
-        # for synchronous publication checks as well as background submissions.
         try:
             return self._run_once(id)
         except Exception:
@@ -104,11 +105,14 @@ class Studio:
         out = dict(id=id, release=row["release"], state=state, status_url=prefix, image_url=prefix + "/image",
                    ready=state == "delivered", pending=state in LIVE, step=row["step"],
                    created=row["created"], updated=row["updated"], can_retry=False)
+        body = row["body"]
+        if body.get("schema") == scene_contract.SCENE_SCHEMA:
+            out["schema"] = scene_contract.SCENE_SCHEMA
+            if "target" in body:
+                out["target"] = body["target"]
         if state == "delivered":
             image = result["image"]
-            out.update({k:image[k] for k in ("width", "height", "sha256", "bytes")})
-            # A historical success is not an assertion that the original is still available.
-            # The list, detail view and public receipt must agree, even on a same-size swap.
+            out.update({k: image[k] for k in ("width", "height", "sha256", "bytes")})
             try:
                 self.archive.data(image)
             except Fault as error:
@@ -118,30 +122,68 @@ class Studio:
         if public:
             if row["bundle"]["lock"].get("providers"):
                 out["step"] = None
-                if out.get("error"):
-                    out["code"] = "pending_review" if state == "unknown" else "no_delivery"
             if out.get("error"):
-                out["error"] = ("该单待核对。请保留原键与运行号，不要另投。" if state == "unknown"
-                                else "此单没有可用成品，请联系画室作者检查原单。")
+                if state == "unknown":
+                    out["code"] = "pending_review"
+                    out["error"] = "该单待核对。"
+                elif out.get("recordedState") == "delivered":
+                    out["code"] = out.get("code") or "file_missing"
+                    out["error"] = "历史原图当前不可用，请核对备份。"
+                else:
+                    out["code"] = "no_delivery"
+                    out["error"] = "本单无可交付图片。"
             return out
         document = self.db.flow(row["flow"], row["rev"])
         out.update(mode=row["mode"], job=row["job"], flow=row["flow"], flowName=document["name"],
                    rev=row["rev"], parent=row["parent"],
-                   hash=row["bundle"]["lock"]["hash"], request=row["body"]["request"],
-                   context=row["body"].get("context", {}), counts=result.get("receipt", {}).get("counts", {}))
+                   hash=row["bundle"]["lock"]["hash"], request=body["request"],
+                   context=body.get("context", {}), counts=result.get("receipt", {}).get("counts", {}))
+        if body.get("schema") == scene_contract.SCENE_SCHEMA:
+            out["sceneBody"] = body
         if details:
             out.update(trace=row["trace"], graph=row["bundle"]["graph"], receipt=result.get("receipt"),
                        actions=self.providers.actions(id),
                        seal=row["bundle"]["seal"], assets=row["bundle"]["lock"]["assets"],
                        entry=row["bundle"]["lock"]["entry"], exit=row["bundle"]["lock"]["exit"],
                        errorNode=result.get("node"),
+                       orderResolution=row.get("orderResolution"),
                        **engine.review_info(row["trace"], out["state"], row["bundle"]["graph"]))
         return out
+
+    # ------------------------------------------------------------------
+    # Public /v1/* M3.0 RC1 Endpoints
+    # ------------------------------------------------------------------
+
+    def capabilities(self):
+        route, version = self.db.route()
+        check(version is not None, "尚无已发布的公开入口。", "no_release", 409)
+        bundle = version["bundle"]
+        info = graph.describe_graph(bundle["graph"])
+        # Conservative mode across ALL reachable branches; never inspect keys or test mode.
+        mode = "external" if (info["hasExternalBranch"] or bool(bundle["lock"].get("providers"))) else "local"
+        schemas = ["legacy", scene_contract.SCENE_SCHEMA] if info["supportsScene"] else ["legacy"]
+        return {
+            "protocol": scene_contract.PROTOCOL_VERSION,
+            "workflow": ALIAS,
+            "schemas": schemas,
+            "target": {
+                "workspace_id": self.db.workspace_id,
+                "release": version["id"],
+                "epoch": route["epoch"],
+                "mode": mode,
+            },
+        }
+
+    def lookup(self, key, body):
+        check(type(key) is str and IDEM.fullmatch(key), "请提供 1–96 位合法的 Idempotency-Key", "invalid_key")
+        scene_contract.validate_public_body(body, require_target=True)
+        row = self.db.lookup(key, body)
+        return self._status(row, public=True)
 
     def render(self, key, body):
         check(not self.stopping.is_set(), "服务正在退出", "stopping", 503)
         check(type(key) is str and IDEM.fullmatch(key), "请提供 1–96 位合法的 Idempotency-Key", "invalid_key")
-        check_request(body)
+        scene_contract.validate_public_body(body, require_target=True)
         accepted, new = self.db.accept(key, body)
         if new:
             self._schedule(accepted)
@@ -162,15 +204,19 @@ class Studio:
             check(not public and HEX.fullmatch(fingerprint), "没有访问中间件的权限", "forbidden", 403)
             record = next((r for r in _images(row["trace"]) if r["sha256"] == fingerprint), None)
             check(record is not None, "该图不属于此运行。", "missing_image", 404)
-        else:
-            check(row["state"] == "delivered", "本次尚无可交付原图。", "not_ready", 409)
-            record = row["result"]["image"]
-        return self.archive.data(record)
+            return self.archive.data(record)
+        check(row["state"] == "delivered", "本次尚无可交付原图。", "not_ready", 409)
+        record = row["result"]["image"]
+        try:
+            return self.archive.data(record)
+        except Fault as err:
+            if public and err.code in ("file_missing", "file_mismatch", "bad_image"):
+                fail("历史交付原件缺失或损坏，请核对记录与备份。", err.code, 410)
+            raise
 
     def state(self):
         state = self.db.state()
         version = self.db.route(state["active"])[1]
-        # An unavailable reference must not hide unrelated workflows or old PNGs.
         assets = []
         asset_issue = ""
         try:
@@ -181,15 +227,88 @@ class Studio:
                     asset_issue = str(err)
         except Fault as err:
             asset_issue = str(err)
+        caps = None
+        try:
+            caps = self.capabilities()
+        except Fault:
+            pass
         state.update(version=VERSION, alias=ALIAS, catalogueHash=digest(TYPES), catalog=list(TYPES.values()),
                      example=EXAMPLE, assets=assets, assetIssue=asset_issue,
-                     outdated=version["bundle"]["lock"]["implementation"] != self.implementation,
+                     capabilities=caps,
+                     outdated=version["bundle"]["lock"]["implementation"] != self.implementation if version else False,
                      storageBlocked=bool(self.db.unconfirmed))
         return state
 
-    def _prepare(self, doc, *, stop=None):
+    def _prepare(self, doc, *, stop=None, release_scope=None):
         g = graph.normalize(doc["graph"], complete=True)
-        return media.prepare(g, startup=self.implementation, snapshot=self.providers.snapshot(g, stop=stop))
+        snap = self.providers.snapshot(g, stop=stop)
+        if release_scope is not None:
+            snap["releaseScope"] = release_scope
+        return media.prepare(g, startup=self.implementation, snapshot=snap)
+
+    def _resolve_for_graph(self, doc_graph, body, *, scope=None, draft_mode=True, providers_lock=None):
+        sem_cfg = semantics.extract_semantic_config(doc_graph)
+        if not sem_cfg["hasScene"] and scope is None:
+            return None
+        if scope is None:
+            with self.db.tx(False) as tx:
+                scope = semantics.build_live_scope(self.db, tx)
+        rec_conn, rec_name, max_refs = "", "本机合成预览", None
+        for spec in (providers_lock or {}).values():
+            if spec.get("dynamicRefs"):
+                rec_conn = spec["connection"]
+                rec_name = spec["connectionName"]
+                max_refs = spec["controls"]["max_refs"]
+                break
+        return semantics.resolve_scene(
+            body, scope,
+            identity_cfg=sem_cfg["identity"], retrieve_cfg=sem_cfg["retrieve"],
+            compose_cfg=sem_cfg["compose"], draft_mode=draft_mode,
+            max_model_refs=max_refs, recipient_name=rec_name, recipient_connection=rec_conn,
+        )
+
+    def resolve_preview(self, params):
+        """Local deterministic scene resolution preview (0 external calls)."""
+        fields(params, ["body", "flow", "rev", "config"], ["body"])
+        body = params["body"]
+        if body.get("schema") == scene_contract.SCENE_SCHEMA:
+            scene_contract.validate_scene_v1(body, require_target=False)
+        else:
+            check_request(body)
+        id_cfg, ret_cfg, cmp_cfg = {}, {}, {}
+        rec_conn, rec_name, max_refs = "", "本机合成预览", None
+        if params.get("flow"):
+            doc = self.db.flow(params["flow"], params.get("rev"))
+            sem_cfg = semantics.extract_semantic_config(doc["graph"])
+            id_cfg, ret_cfg, cmp_cfg = dict(sem_cfg["identity"]), dict(sem_cfg["retrieve"]), dict(sem_cfg["compose"])
+            try:
+                snap = self.providers.snapshot(graph.normalize(doc["graph"], complete=True))
+                for spec in snap.get("providers", {}).values():
+                    if spec.get("dynamicRefs"):
+                        rec_conn, rec_name, max_refs = spec["connection"], spec["connectionName"], spec["controls"]["max_refs"]
+                        break
+            except Fault:
+                pass
+        cfg = params.get("config") or {}
+        for k in ("worldId", "strictBranch", "allowAliases", "objectSlots", "styleSlot", "pinMap"):
+            if k in cfg:
+                id_cfg[k] = cfg[k]
+        for k in ("includeCharacters", "includePlace", "includeObjects", "includeStyle",
+                  "missingActor", "missingClose", "missingPlace", "manualPins"):
+            if k in cfg:
+                ret_cfg[k] = cfg[k]
+        for k in ("order", "maxRefs", "projectPublicDesc", "projectAction", "projectTime",
+                  "projectObserverNote", "requireImageForEdit"):
+            if k in cfg:
+                cmp_cfg[k] = cfg[k]
+        with self.db.tx(False) as tx:
+            live = semantics.build_live_scope(self.db, tx)
+        return semantics.resolve_scene(
+            body, live,
+            identity_cfg=id_cfg, retrieve_cfg=ret_cfg, compose_cfg=cmp_cfg,
+            draft_mode=True, max_model_refs=max_refs,
+            recipient_name=rec_name, recipient_connection=rec_conn,
+        )
 
     def validate(self, params):
         fields(params, ["flow", "rev"], ["flow", "rev"])
@@ -198,25 +317,73 @@ class Studio:
         return dict(graph.describe_graph(doc["graph"]), ok=True, seal=bundle["seal"])
 
     def _plan(self, params):
-        fields(params, ["flow", "rev", "probeRun"], ["flow", "rev"])
+        fields(params, ["flow", "rev", "probeRun", "scopeApproval"], ["flow", "rev"])
         doc = self.db.current(params["flow"], params["rev"])
-        bundle = self._prepare(doc)
+        base_bundle = self._prepare(doc)
+        info = graph.describe_graph(doc["graph"])
+        external = bool(base_bundle["lock"].get("providers")) or info["hasExternalBranch"]
         probe = {"request": EXAMPLE}
-        if "probeRun" in params:
+        trial_resolution = None
+        has_probe = False
+        if params.get("probeRun"):
             _id(params["probeRun"])
-            previous_check = self._check_probe(bundle, params["probeRun"], doc["id"], doc["rev"],
+            previous_check = self._check_probe(base_bundle, params["probeRun"], doc["id"], doc["rev"],
                                                 mode="preview", planning=True)
             probe = previous_check["body"]
+            trial_resolution = previous_check.get("orderResolution")
+            has_probe = True
+
+        # Build immutable Release Scope Manifest for semantic workflows
+        release_scope = None
+        scope_diff = None
+        sem_cfg = semantics.extract_semantic_config(doc["graph"])
+        if sem_cfg["hasScene"]:
+            with self.db.tx(False) as tx:
+                live = semantics.build_live_scope(self.db, tx)
+                if trial_resolution is None:
+                    # Resolve probe/default scene against live scope for planning preview
+                    trial_resolution = self._resolve_for_graph(
+                        doc["graph"], probe, scope=live, draft_mode=True,
+                        providers_lock=base_bundle["lock"].get("providers"),
+                    )
+                ext_conns = []
+                for spec in base_bundle["lock"].get("providers", {}).values():
+                    if spec.get("dynamicRefs"):
+                        ext_conns.append(setting(self.db, tx, "connection", spec["connection"]))
+                release_scope = semantics.build_release_scope(
+                    self.db, tx,
+                    scope_approval=params.get("scopeApproval"),
+                    trial_resolution=trial_resolution,
+                    external_connections=ext_conns,
+                    default_world=sem_cfg["scene"].get("defaultWorld", "demo"),
+                )
+                scope_diff = semantics.diff_trial_vs_scope(trial_resolution, release_scope, live)
+            bundle = self._prepare(doc, release_scope=release_scope)
+        else:
+            bundle = base_bundle
+
         route, old = self.db.route()
         before = old["bundle"]["graph"] if old else graph.template("blank")
-        info = graph.describe_graph(doc["graph"])
         references = [dict(node=n["id"], **{k: n["data"][k] for k in ("use", "order", "exact")})
                       for n in doc["graph"]["nodes"] if "use" in n["data"]]
-        payload = dict(**params, **route, **info, seal=bundle["seal"], name=doc["name"],
-                       references=references, probe=probe)
-        external = bool(bundle["lock"].get("providers"))
-        impact = self.providers.projection(bundle, probe) if external else None
-        payload.update(external=external, outbound=impact, canPublish=True, uncovered=[])
+        payload = dict(
+            flow=params["flow"], rev=params["rev"],
+            **({"probeRun": params["probeRun"]} if params.get("probeRun") else {}),
+            **({"scopeApproval": params["scopeApproval"]} if params.get("scopeApproval") is not None else {}),
+            **route, **info, seal=bundle["seal"], name=doc["name"],
+            references=references, probe=probe,
+        )
+        impact = self.providers.projection(bundle, probe, resolution=trial_resolution) if external else None
+        # External publish MUST be backed by a successful same-revision trial probe (§4.3)
+        can_publish = (not external) or has_probe
+        uncovered = [] if can_publish else ["请先完成当前修订的至少一次完整试跑，再发布到外发公开入口。"]
+        payload.update(
+            external=external, mode="external" if external else "local",
+            schemas=["legacy", scene_contract.SCENE_SCHEMA] if info["supportsScene"] else ["legacy"],
+            outbound=impact, canPublish=can_publish, uncovered=uncovered,
+            scopeDiff=scope_diff,
+            releaseScopeHash=release_scope["manifestHash"] if release_scope else "",
+        )
         previous = {node["id"]: node for node in before["nodes"]}
         parameters = []
         for node in doc["graph"]["nodes"]:
@@ -238,27 +405,32 @@ class Studio:
 
     def publish(self, params):
         keys = ["flow", "rev", "epoch", "approval"]
-        fields(params, [*keys, "probeRun", "grant"], keys)
+        fields(params, [*keys, "probeRun", "grant", "scopeApproval"], keys)
         check(self.publishing.acquire(False), "另一个版本确认正在进行，请稍后查看。", "publishing", 409)
         try:
-            plan, doc, bundle = self._plan({k: params[k] for k in ("flow", "rev", "probeRun") if k in params})
+            plan_params = {k: params[k] for k in ("flow", "rev", "probeRun", "scopeApproval") if k in params}
+            plan, doc, bundle = self._plan(plan_params)
             _expect(params["epoch"], plan["epoch"])
-            check(plan["approval"] == params["approval"], "图或依赖已变化，请重新预演。", "approval", 409)
+            check(plan["approval"] == params["approval"], "图、资产范围或依赖已变化，请重新预演。", "approval", 409)
             media.check_bundle(bundle, startup=self.implementation, readback=True)
             self.providers.check_frozen(bundle)
             if plan["external"]:
-                probe = params.get("probeRun", "")
-                return self.db.switch(plan["epoch"], flow=doc, bundle=bundle, probe=probe,
+                check(plan["canPublish"] and params.get("probeRun"),
+                      "外发发布必须基于同一实现与修订的成功试跑记录。", "probe", 409)
+                return self.db.switch(plan["epoch"], flow=doc, bundle=bundle, probe=params["probeRun"],
                                       grant=params.get("grant"))
             check("grant" not in params, "离线工作流无需批准外发额度。")
-            # Reuse only the signed input, never the preview execution or its output.
-            item = self.db.trial("check", doc, bundle, plan["probe"])
+            # Run synchronous local verification check on signed probe input
+            check_res = self._resolve_for_graph(
+                doc["graph"], plan["probe"],
+                scope=bundle["lock"].get("releaseScope"), draft_mode=False,
+            )
+            item = self.db.trial("check", doc, bundle, plan["probe"], resolution=check_res)
             result = self._perform(item["id"])
             check(result["state"] == "delivered",
                   "发布校验没有拿到交付原图，原版本保持不变。" + result.get("error", ""), "probe", 409,
                   run=item["id"])
             self._check_probe(bundle, item["id"], doc["id"], doc["rev"])
-            # Do not use any newer draft or late-swapped asset. Version pointer moves last.
             media.check_bundle(bundle, startup=self.implementation)
             return self.db.switch(plan["epoch"], flow=doc, bundle=bundle, probe=item["id"])
         finally:
@@ -269,8 +441,9 @@ class Studio:
         old_exec = stored["bundle"]["lock"].get("executionHash", stored["bundle"]["lock"]["hash"])
         new_exec = bundle["lock"].get("executionHash", bundle["lock"]["hash"])
         check(stored["state"] == "delivered" and stored["mode"] == mode
-              and stored["flow"] == flow and old_exec == new_exec,
-              "试跑记录与当前工作流逻辑不匹配。", "probe", 409)
+              and stored["flow"] == flow and old_exec == new_exec
+              and stored["bundle"]["lock"]["implementation"] == bundle["lock"]["implementation"],
+              "试跑记录与当前工作流实现或逻辑不匹配。", "probe", 409)
         result = stored["result"]
         receipt = result["receipt"]
         outputs = [step["outputs"].get("png") for step in stored["trace"]
@@ -304,19 +477,35 @@ class Studio:
             self.publishing.release()
 
     def _trial(self, params, *, estimate=False):
-        keys = ["flow", "rev", "request", "context", "stopAt"]
+        keys = ["flow", "rev", "request", "context", "sceneBody", "stopAt"]
         fields(params, keys if estimate else [*keys, "approval", "acceptCost", "acceptOutput", "quickRun"],
-               ["flow", "rev", "request"])
-        body = check_request({k: v for k, v in params.items() if k in ("request", "context")})
+               ["flow", "rev"])
+        if params.get("sceneBody") is not None:
+            body = scene_contract.validate_scene_v1(params["sceneBody"], require_target=False)
+        else:
+            check("request" in params, "需要 request 或 sceneBody。")
+            body = check_request({k: v for k, v in params.items() if k in ("request", "context")})
         doc = self.db.current(params["flow"], params["rev"])
         bundle = self._prepare(doc, stop=params.get("stopAt"))
+        resolution = self._resolve_for_graph(
+            doc["graph"], body, draft_mode=True,
+            providers_lock=bundle["lock"].get("providers"),
+        )
         if estimate:
-            return self.providers.estimate(doc, bundle, body, params.get("stopAt"))
+            if not bundle["lock"].get("providers"):
+                return {
+                    "actions": [], "count": 0, "images": 0, "cost": "离线本机",
+                    "resolution": resolution, "flow": doc["id"], "rev": doc["rev"], "seal": bundle["seal"],
+                }
+            return self.providers.estimate(doc, bundle, body, params.get("stopAt"), resolution=resolution)
+        if resolution and resolution.get("blockingFault"):
+            bf = resolution["blockingFault"]
+            fail(bf["error"], bf["code"], 409)
         if not bundle["lock"].get("providers"):
-            item = self.db.trial("preview", doc, bundle, body)
+            item = self.db.trial("preview", doc, bundle, body, resolution=resolution)
         else:
             mode = "step" if params.get("stopAt") is not None else "preview"
-            item = self.db.trial(mode, doc, bundle, body, permit=params)
+            item = self.db.trial(mode, doc, bundle, body, permit=params, resolution=resolution)
         self._schedule(item)
         return self._status(item)
 
@@ -351,9 +540,10 @@ class Studio:
             unknown = tx.execute("SELECT count(*) FROM runs WHERE state='unknown'").fetchone()[0]
         check(ok, "数据库自检未通过，请恢复备份。", "database", 409)
         return dict(route, ok=True, version=VERSION, runtime=self.implementation["node"],
+                    workspaceId=self.db.workspace_id,
                     hash=version["bundle"]["lock"]["hash"], alias=ALIAS, unknown=unknown)
 
-    def author_get(self, path):
+    def author_get(self, path, query=""):
         if path == "/api/providers":
             return self.providers.configuration()
         if path == "/api/proxy/detect":
@@ -366,6 +556,30 @@ class Studio:
             return self.state()
         if path == "/api/diagnose":
             return self.diagnostics()
+        if path == "/api/semantic/overview":
+            from urllib.parse import parse_qs
+            qs = parse_qs(query) if query else {}
+            return self.semantic.overview(
+                world_id=(qs.get("world") or [None])[0],
+                kind=(qs.get("kind") or [None])[0],
+            )
+        if m := re.fullmatch(r"/api/semantic/entity/([A-Za-z][A-Za-z0-9_-]{0,47})(/history)?", path):
+            if m[2]:
+                return self.semantic.entity_history(m[1])
+            with self.db.tx(False) as tx:
+                ent = semantics.get_entity(self.db, tx, m[1])
+                binds = semantics.list_bindings(self.db, tx, entity_id=m[1])
+                return {**ent, "bindings": binds}
+        if m := re.fullmatch(r"/api/semantic/binding/([A-Za-z][A-Za-z0-9_-]{0,47})/history", path):
+            return self.semantic.binding_history(m[1])
+        if path == "/api/blind":
+            return self.experiments.list_blind()
+        if m := re.fullmatch(r"/api/blind/([0-9a-f]{32})(?:/seat/([A-Za-z][A-Za-z0-9_-]{0,47}))?", path):
+            return self.experiments.get_blind(m[1], seat=m[2])
+        if path == "/api/experiments":
+            return self.experiments.list_experiments()
+        if m := re.fullmatch(r"/api/experiments/([0-9a-f]{32})", path):
+            return self.experiments.get_experiment(m[1])
         if m := re.fullmatch(r"/api/runs(?:/page/([0-9]{1,8}))?", path):
             return self.runs(int(m[1] or 0))
         if m := re.fullmatch(r"/api/runs/([0-9a-f]{32})", path):
@@ -389,6 +603,18 @@ class Studio:
             "/api/provider/skill-history": self.providers.skill_history,
             "/api/provider/control": self.providers.control, "/api/material/import": self.providers.import_material,
             "/api/preferences": self.providers.set_preferences,
+            "/api/semantic/entity": self.semantic.save_entity,
+            "/api/semantic/binding": self.semantic.save_binding,
+            "/api/semantic/register-run": self.semantic.register_run_candidate,
+            "/api/semantic/resolve": self.resolve_preview,
+            "/api/blind/create": self.experiments.create_blind,
+            "/api/blind/vote": self.experiments.vote_blind,
+            "/api/blind/unblind": self.experiments.unblind,
+            "/api/experiments/create": self.experiments.create_ab,
+            "/api/experiments/reaggregate": self.experiments.reaggregate_ab,
+            "/api/experiments/batch": self.experiments.create_batch,
+            "/api/experiments/cancel": self.experiments.cancel_batch,
+            "/api/experiments/decide": self.experiments.decide_batch,
             "/api/new": self.db.new, "/api/save": self.db.save, "/api/edit": self.edit,
             "/api/inspect-file": graph.portable,
             "/api/archive": self.db.archive,

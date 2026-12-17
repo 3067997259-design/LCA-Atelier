@@ -7,7 +7,15 @@ from . import structure
 
 PREFIX = "atelier.local."
 TYPES: dict[str, dict] = {}
-PORT_NAMES = {"text": "文本", "image": "图像", "batch": "候选组", "ballots": "评票", "png": "原图"}
+PORT_NAMES = {
+    "text": "文本",
+    "image": "图像",
+    "batch": "候选组",
+    "ballots": "评票",
+    "png": "原图",
+    "scene": "场景包",
+    "refs": "有序参考",
+}
 
 
 def port(key, kind=None, label=None):
@@ -56,7 +64,51 @@ RULE = choice("rule", "计分方式", ("mean", "平均分"), ("median", "中位�
 THRESHOLD = integer("threshold", "通过分数", 50, 0, 100)
 
 add("Request", "提示词输入", "request", "输入与交付", "工作流入口，接收画面描述与上下文。", [], ["text"])
+add("SceneInput", "场景输入", "scene", "语义与场景",
+    "接收结构化 lca.scene/1 或纯文本场景，输出场景包与镜头文字。",
+    [], [port("scene", "scene", "场景"), port("text", "text", "镜头文字")],
+    text("defaultWorld", "默认世界 ID", "demo", 96, optional=True),
+    text("sampleScene", "草稿场景 JSON", "", 16384, optional=True, multiline=True))
 add("Output", "交付 PNG", "output", "输入与交付", "将最终图像作为工作流交付结果输出。", ["image"], ["png"])
+
+add("IdentityResolve", "身份解析", "identity", "语义与场景",
+    "按世界与分支解析观察者、入镜角色、场所及作者固定槽位，第一人称观察者不入镜。",
+    ["scene"], [port("scene", "scene", "已解析身份")],
+    text("worldId", "世界覆盖（留空随请求）", "", 96, optional=True),
+    toggle("strictBranch", "拒绝未登记分支"),
+    toggle("allowAliases", "允许纯文本别名匹配", True),
+    text("objectSlots", "固定物件实体 ID（逗号分隔）", "", 400, optional=True),
+    text("styleSlot", "固定画风实体 ID", "", 64, optional=True),
+    text("pinMap", "草稿别名消歧 JSON", "", 2048, optional=True, multiline=True))
+
+add("AssetRetrieve", "资产检索", "library", "语义与场景",
+    "按实体、用途、服装与镜头条件检索已批准资产版本并记录命中/排除理由。",
+    ["scene"], [port("refs", "refs", "候选参考"), port("scene", "scene", "检索记录")],
+    toggle("includeCharacters", "检索入镜角色参考", True),
+    toggle("includePlace", "检索场所参考", True),
+    toggle("includeObjects", "检索固定物件参考", True),
+    toggle("includeStyle", "检索固定画风参考", True),
+    choice("missingActor", "缺角色参考策略", ("stop", "停止"), ("describe", "改用已批准文字"), ("omit", "省略")),
+    choice("missingClose", "缺近景参考策略", ("fallback_wide", "声明仅作全景参考"), ("stop", "停止"),
+           ("describe", "改用已批准文字"), ("omit", "省略")),
+    choice("missingPlace", "缺场所参考策略", ("omit", "省略"), ("stop", "停止"), ("describe", "改用已批准文字")),
+    text("manualPins", "草稿手动固定绑定 JSON", "", 2048, optional=True, multiline=True))
+
+add("AssetCompose", "筛选与组合", "compose", "语义与场景",
+    "按排序规则与上限组合有序参考图，并做最小字段文字投影（私有备注永不外发）。",
+    ["scene", "refs"], [port("text", "text", "镜头说明"), port("refs", "refs", "有序参考")],
+    choice("order", "参考排序", ("actor-first", "人物在前"), ("place-first", "场景在前"),
+           ("input-order", "按入镜顺序"), ("priority", "按优先级")),
+    integer("maxRefs", "最大参考张数", 4, 1, 8),
+    toggle("projectPublicDesc", "投影已批准的外发描述", True),
+    toggle("projectAction", "投影角色动作", True),
+    toggle("projectTime", "投影时段", True),
+    toggle("projectObserverNote", "投影视角说明", True),
+    toggle("requireImageForEdit", "编辑缺图时停止"))
+
+add("ScenePreview", "本机合成预览", "pen", "离线绘制",
+    "零模型离线合成图，直观反映视角、入镜角色、服装、参考色卡与缺失声明。",
+    ["text", "refs"], ["image"], PALETTE, integer("variant", "构图", 1, 1, 3))
 
 MODEL_REF = text("model", "模型", "", 48, optional=True)
 PROFILE_REF = text("preset", "预设（可选）", "", 48, optional=True)
@@ -71,6 +123,8 @@ FIELD = choice("field", "输出格式", ("text", "纯文本"), ("prompt", "JSON 
 
 add("Generate", "图像生成", "spark", "模型与素材", "调用生图模型出图；接入参考图时自动切换编辑模式。",
     ["text"], ["image"], MODEL_REF, PROFILE_REF, CONTEXT, SKILL,
+    choice("refMode", "参考图来源", ("auto", "沿文本连线/无参考"), ("port", "独立有序参考口")),
+    toggle("requireRefs", "缺图时停止（不降级文生图）"),
     *(choice(key, label, ("", "默认"), ("omit", "不发送"),
              *((("upstream", "由上游控制"),) if key == "aspect_ratio" else ()),
              *((v, {"auto": "自动", "low": "低", "medium": "中", "high": "高"}.get(v, v))
@@ -127,6 +181,25 @@ add("Pair", "合并候选", "pair", "评审与选择", "将两张图像合并为
     [port("first", "image", "图一"), port("second", "image", "图二")], ["batch"],
     toggle("reverse", "交换顺序"))
 
+add("BlindAnonymize", "匿名化", "blind", "评审与选择",
+    "剥离元数据并按匿名代号打乱候选顺序，防止评委看到来源信息。",
+    ["batch"], ["batch"], integer("shuffleSeed", "洗牌种子", 1, 0, 9999))
+
+add("VisionJudge", "多模态评委", "judge", "评审与选择",
+    "可替换的二至三席视觉评委（本机模拟或独立授权的多模态模型）。",
+    ["batch"], ["ballots"],
+    choice("judgeMode", "评委模式", ("local_sim", "本机模拟评委"), ("model", "多模态模型评委")),
+    text("model", "席位 1 模型", "", 48, optional=True),
+    text("model2", "席位 2 模型", "", 48, optional=True),
+    text("model3", "席位 3 模型（可选）", "", 48, optional=True),
+    text("rubric", "评分准则", "从身份一致、镜头构图、氛围三项打 0-100 分并返回 JSON。", 1024, optional=True, multiline=True),
+    toggle("allowHumanArbitration", "平票或异常时允许人工仲裁", True))
+
+add("VisionAggregate", "评委汇总", "select", "评审与选择",
+    "汇总多席视觉评委票据，支持平均/中位/保底门槛与全拒策略。",
+    ["ballots"], ["image"], RULE, THRESHOLD,
+    choice("tiePolicy", "平票策略", ("reject", "平票不交付"), ("first", "按匿名首位")))
+
 add("Judge", "程序盲审", "judge", "评审与选择", "模拟三席评委对候选组匿名打分。",
     ["batch"], ["ballots"], PROFILE, simulated=True)
 
@@ -154,14 +227,18 @@ def describe(key):
 
 def interface(n, side):
     spec = TYPES[n["type"]]
-    group = spec[side]
+    group = list(spec[side])
     if side == "outputs" and spec["key"] in ("LLM", "FixedText"):
         return [*group, *(port("f_" + r["id"], r["type"], r["name"]) for r in structure.schema(n["data"]))]
     if side == "inputs":
         if spec["key"] == "Detail":
             return [group[0], port("value", n["data"]["valueType"], "字段")]
-        if spec["key"] == "Generate" and n["data"].get("aspect_ratio") == "upstream":
-            return [*group, port("ratio", "enum", "画幅")]
+        if spec["key"] == "Generate":
+            if n["data"].get("refMode") == "port":
+                group.append(port("refs", "refs", "有序参考"))
+            if n["data"].get("aspect_ratio") == "upstream":
+                group.append(port("ratio", "enum", "画幅"))
+            return group
     return group
 
 

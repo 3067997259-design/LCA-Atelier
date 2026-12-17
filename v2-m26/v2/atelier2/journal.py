@@ -8,10 +8,12 @@ import secrets
 import sqlite3
 import threading
 
-from . import graph, migration
+from . import graph, migration, semantics
 from .common import (Fault, atomic, check, digest, encode, fail, fields, identifier, parse, plain,
                      text_value, uid, utc)
 from .identity import owner_token
+from .provider_data import setting, store, verified
+from .scene_contract import SCENE_SCHEMA
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -41,6 +43,7 @@ PRAGMA user_version=1;
 """
 
 STARTERS = (("sample", "书架间的相遇", "sample"),
+            ("scene_local", "语义场景 · 本机预览", "scene-local"),
             ("jury", "三稿与盲审", "jury"),
             ("branch", "海岸或星空", "branch"))
 FROZEN = ("id", "job", "mode", "flow", "rev", "release", "parent", "idem", "created", "body", "bundle")
@@ -84,8 +87,8 @@ class Journal:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA temp_store=MEMORY")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            check(version != 1, "旧工作区须先停机备份，再从备份显式导入新版的空目录。", "legacy_home", 409)
-            check(version == 2 or (version == 0 and not marker.exists() and not
+            check(version not in (1, 2), "旧工作区须先停机备份，再从备份显式恢复到新版的空目录。", "legacy_home", 409)
+            check(version == migration.VERSION or (version == 0 and not marker.exists() and not
                   db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()),
                   "无法识别工作区版本，未执行迁移。请恢复配套版本。", "schema", 409)
             check(db.execute("PRAGMA quick_check").fetchone()[0] == "ok",
@@ -103,12 +106,16 @@ class Journal:
                           "工作区身份缺失，请恢复整套备份。", "identity", 409)
                     tx.execute("INSERT INTO meta VALUES('identity',?)", (stamp,))
                     tx.execute("INSERT INTO meta VALUES('space',?)", (uid(),))
+                    tx.execute("INSERT INTO meta VALUES('workspace_id',?)", (uid(),))
                     for flow, name, kind in STARTERS:
                         self._revision(tx, flow, name, 1, graph.template(kind))
                 else:
                     check(identity[0] == stamp, "调用凭据与已有工作区不匹配，请恢复同一份备份。", "identity", 409)
                 self.space = tx.execute("SELECT value FROM meta WHERE k='space'").fetchone()[0]
-                expected = {"application": "atelier-v2", "space": self.space}
+                wid_row = tx.execute("SELECT value FROM meta WHERE k='workspace_id'").fetchone()
+                check(wid_row is not None, "缺少工作区公开标识，请核对备份。", "identity", 409)
+                self.workspace_id = wid_row[0]
+                expected = {"application": "atelier-v2", "space": self.space, "workspace_id": self.workspace_id}
                 if marker.exists():
                     check(parse(marker.read_bytes()) == expected, "工作区标记不符", "identity", 409)
                 migration.upgrade(tx)
@@ -299,7 +306,7 @@ class Journal:
             previews = dict(tx.execute("SELECT flow,id FROM runs WHERE rowid IN "
                                        "(SELECT MAX(rowid) FROM runs WHERE mode IN ('preview','step') GROUP BY flow)"))
             return dict(route, flows=flows, releases=releases, routes=routes, space=self.space,
-                        latestPreviews=previews)
+                        workspaceId=self.workspace_id, latestPreviews=previews)
 
     def switch(self, epoch, *, version=None, flow=None, bundle=None, probe=None, grant=None):
         with self.tx() as tx:
@@ -318,7 +325,7 @@ class Journal:
                           and tested["flow"] == doc["id"] and old_exec == new_exec,
                           "试跑记录与当前工作流逻辑不匹配。", "probe", 409)
                 else:
-                    check(bool(bundle["lock"].get("providers")), "离线工作流需要完成本地校验。", "probe", 409)
+                    fail("发布必须绑定同修订的成功试跑记录。", "probe", 409)
                 seq = tx.execute("SELECT COALESCE(MAX(seq),0) + 1 FROM releases").fetchone()[0]
                 row = dict(id="V" + str(seq), seq=seq, flow=doc["id"], rev=doc["rev"], name=doc["name"],
                            created=utc(), bundle=bundle, probe=probe)
@@ -385,6 +392,31 @@ class Journal:
                     fail("受理回执未确认。请用原请求键或运行号核对，不要另投。", "intake", 503, run=run)
                 fail("本机无法确认接单状态。请检查存储并用原请求核对。", "intake", 503)
 
+    def _save_snapshot(self, tx, run_id, release_id, release_seal, request_hash, resolved):
+        row = dict(
+            run=run_id, release=release_id, release_seal=release_seal,
+            rule_version=resolved["ruleVersion"], request_hash=request_hash,
+            resolved=encode(resolved), created=utc(),
+        )
+        store(self, tx, "order_snapshots", row)
+
+    def _load_snapshot(self, tx, run_id):
+        raw = tx.execute("SELECT * FROM order_snapshots WHERE run=?", (run_id,)).fetchone()
+        if raw is None:
+            return None
+        row = verified(self, "order_snapshots", raw)
+        return parse(row["resolved"])
+
+    def lookup(self, key, body):
+        """Strictly read-only lookup by idempotency key + exact canonical body. Never inserts."""
+        with self.tx(False) as tx:
+            old = tx.execute("SELECT id FROM runs WHERE idem=?", (key,)).fetchone()
+            check(old is not None, "未找到原单。", "order_not_found", 404)
+            item = self._item(tx, old[0])
+            check(encode(item["body"]) == encode(body) and item["mode"] == "api",
+                  "同一个请求键已用于其他正文。", "key_conflict", 409)
+            return item
+
     def accept(self, key, body):
         """Read-before-assign under the same write lease. Never replay an unknown, failed or old run."""
         with self._intake(lookup=True) as (tx, insert):
@@ -394,24 +426,74 @@ class Journal:
                 check(encode(item["body"]) == encode(body) and item["mode"] == "api",
                       "同一个请求键已用于其他正文。请复领取旧单或使用新键。", "key_conflict", 409)
                 return item, False
-            release = self._route(tx)["active"]
+            route = self._route(tx)
+            release = route["active"]
             check(release, "尚无已批准的版本", "no_release", 409)
             selected = self._version(tx, release)
-            check(selected["bundle"]["lock"].get("format") == 2,
+            bundle = selected["bundle"]
+            check(bundle["lock"].get("format") == 2,
                   "保留了旧版本记录。新请求需要先在新版重新校验并发布。", "legacy_release", 409)
-            item = insert("api", selected["flow"], selected["rev"], selected["bundle"],
+            info = graph.describe_graph(bundle["graph"])
+            live_mode = "external" if (info["hasExternalBranch"] or bool(bundle["lock"].get("providers"))) else "local"
+            if body.get("schema") == SCENE_SCHEMA:
+                check(info["supportsScene"], "当前发布版本不支持 lca.scene/1 场景请求。", "schema_unavailable", 409)
+                expected_target = {
+                    "workspace_id": self.workspace_id,
+                    "release": release,
+                    "epoch": route["epoch"],
+                    "mode": live_mode,
+                }
+                check(body["target"] == expected_target, "入口已改变。", "target_changed", 409)
+
+            resolved = None
+            sem_cfg = semantics.extract_semantic_config(bundle["graph"])
+            if sem_cfg["hasScene"] or bundle["lock"].get("releaseScope"):
+                scope = bundle["lock"].get("releaseScope")
+                check(scope is not None, "发布版本缺少语义允许范围清单。", "asset_unavailable", 409)
+                rec_conn, rec_name, max_refs = "", "本机合成预览", None
+                external_conns = []
+                for spec in bundle["lock"].get("providers", {}).values():
+                    if spec.get("dynamicRefs"):
+                        rec_conn = spec["connection"]
+                        rec_name = spec["connectionName"]
+                        max_refs = spec["controls"]["max_refs"]
+                        external_conns.append(setting(self, tx, "connection", rec_conn))
+                resolved = semantics.resolve_scene(
+                    body, scope,
+                    identity_cfg=sem_cfg["identity"], retrieve_cfg=sem_cfg["retrieve"],
+                    compose_cfg=sem_cfg["compose"], draft_mode=False,
+                    max_model_refs=max_refs, recipient_name=rec_name, recipient_connection=rec_conn,
+                )
+                if resolved.get("blockingFault"):
+                    bf = resolved["blockingFault"]
+                    code = bf["code"]
+                    if code in ("ambiguous_identity", "provider_refs", "file_mismatch", "material_missing"):
+                        code = "asset_unavailable"
+                    fail(bf["error"], code, 409)
+                semantics.check_live_revocations(
+                    self, tx, resolved, external_conns,
+                    archive=self.providers.archive if self.providers else None,
+                )
+
+            item = insert("api", selected["flow"], selected["rev"], bundle,
                           body, version=release, idem=key)
-            if selected["bundle"]["lock"].get("providers"):
-                self.providers.reserve(tx, item)
+            if resolved is not None:
+                self._save_snapshot(tx, item["id"], release, bundle["seal"], digest(body), resolved)
+                item["orderResolution"] = resolved
+            if bundle["lock"].get("providers"):
+                self.providers.reserve(tx, item, resolution=resolved)
             return item, True
 
-    def trial(self, mode, doc, bundle, body, parent=None, *, permit=None):
+    def trial(self, mode, doc, bundle, body, parent=None, *, permit=None, resolution=None):
         with self._intake() as (tx, insert):
             if parent is None:
                 check(self._flow(tx, doc["id"], expect=doc["rev"]) == doc, "草稿已变化", "conflict", 409)
             item = insert(mode, doc["id"], doc["rev"], bundle, body, parent=parent)
+            if resolution is not None:
+                self._save_snapshot(tx, item["id"], None, bundle["seal"], digest(body), resolution)
+                item["orderResolution"] = resolution
             if bundle["lock"].get("providers"):
-                self.providers.reserve(tx, item, permit=permit)
+                self.providers.reserve(tx, item, permit=permit, resolution=resolution)
             return item
 
     def _item(self, tx, id, *, public=False, trace=False):
@@ -437,6 +519,9 @@ class Journal:
             if item["state"] in ("delivered", "rejected", "partial"):
                 check(item["result"]["receipt"]["traceHash"] == digest(item["trace"]),
                       "执行步骤与历史回执不符", "trace_mismatch", 409)
+        snap = self._load_snapshot(tx, id)
+        if snap is not None:
+            item["orderResolution"] = snap
         return item
 
     def item(self, id, *, public=False, trace=False):

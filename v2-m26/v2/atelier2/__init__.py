@@ -1,3 +1,2 @@
-"""Atelier 2, local single-author edition."""
-
-VERSION = "2.5.0"
+"""Atelier 2.6.0 local workbench."""
+VERSION = "2.6.0"

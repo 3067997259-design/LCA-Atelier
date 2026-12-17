@@ -1,4 +1,4 @@
-"""Static projection of the one text port, and runtime checks of actual NodeTool inputs.
+"""Static projection of outbound text/ref ports, and runtime checks of actual NodeTool inputs.
 
 This module never dispatches nodes. An unresolved upstream LLM yields an explicit
 hole. A switch cannot spend against an unresolved predicate. Runtime always uses
@@ -12,7 +12,6 @@ from . import capabilities, gemini, structure, transport
 from .catalog import TYPES
 from .common import MAX_PROMPT, Fault, check, digest, encode, fail, parse, text_value
 from .provider_data import PURPOSES
-
 
 
 def selection(value):
@@ -34,9 +33,9 @@ def context_keys(data):
 
 
 def assemble(spec, text, body):
-    """Compute exactly the fields sent to a provider. Never forward context wholesale."""
+    """Compute exactly the fields sent to a provider. Never forward context or scene JSON wholesale."""
     keys = spec["contextKeys"]
-    context = body.get("context", {})
+    context = body.get("context", {}) if isinstance(body, dict) else {}
     subset = {k: context[k] for k in keys if k in context}
     prompt = spec["pattern"].replace("{text}", text)
     parts = [spec["prefix"], prompt, encode(subset) if subset else ""]
@@ -44,17 +43,32 @@ def assemble(spec, text, body):
     return text_value(prompt, MAX_PROMPT, "外发提示词", lines=True)
 
 
-def source_hash(body, incoming):
-    # CLI and browser can round-trip an omitted context as {}. Keep the public
-    # idempotency comparison exact while comparing the semantic source here.
-    return digest([body["request"], body.get("context", {}), incoming])
+def source_hash(body, incoming, *, semantic_hash="", skill_hash=""):
+    """Semantic input fingerprint for fixed/pinned LLM outputs.
+
+    Even when request text is identical, changing world/branch/character/perspective/
+    outfit/selected-refs/skill produces a distinct hash so stale outputs are never reused.
+    """
+    return digest([
+        body.get("schema", "legacy"),
+        body["request"],
+        body.get("context", {}),
+        body.get("scene"),
+        body.get("camera"),
+        body.get("characters"),
+        incoming,
+        semantic_hash,
+        skill_hash,
+    ])
 
 
-def selected_text(result, spec, body, incoming):
+def selected_text(result, spec, body, incoming, *, semantic_hash=""):
     raw = result["text"]
     field = spec["field"]
+    skill_hash = (spec.get("skill") or {}).get("sha256", "")
+    origin = source_hash(body, incoming, semantic_hash=semantic_hash, skill_hash=skill_hash)
     if field in structure.SPECIAL:
-        return structure.parse_output(raw, spec, source_hash(body, incoming))
+        return structure.parse_output(raw, spec, origin)
     if field != "text":
         try:
             obj = parse(raw)
@@ -75,23 +89,22 @@ def selected_text(result, spec, body, incoming):
     else:
         value = raw
     text_value(value, MAX_PROMPT, "文字结果", lines=True)
-    origin = source_hash(body, incoming)
     return dict(text=value, field=field, response=raw, inputHash=origin, hash=digest([origin, field, value]))
 
 
-def fixed(record, incoming, body):
+def fixed(record, incoming, body, *, semantic_hash="", skill_hash=""):
     check(
-        record["inputHash"] == source_hash(body, incoming)
+        record["inputHash"] == source_hash(body, incoming, semantic_hash=semantic_hash, skill_hash=skill_hash)
         and structure.output_hash(record) == record["hash"],
-        "固定文字的来源输入已变，请还原原请求、上下文和上游文字，或重新批准文字步骤。",
+        "固定文字的来源输入（场景、人物、视角、选图或 Skill）已变化，请取消固定或重新运行。",
         "fixed_input",
         409,
     )
     return record["text"]
 
 
-def project(graph, lock, body, stop=None):
-    """Trace static inputs *backwards* from each possible outbound text port."""
+def project(graph, lock, body, stop=None, *, resolution=None):
+    """Trace static inputs *backwards* from each possible outbound node."""
     nodes = {n["id"]: n for n in graph["nodes"]}
     links = {(e["target"], e["targetHandle"]): (e["source"], e["sourceHandle"]) for e in graph["edges"]}
     providers = lock.get("providers", {})
@@ -103,23 +116,43 @@ def project(graph, lock, body, stop=None):
         )
     stage = lock.get("stage", {})
     check(not stage or stage["target"] == stop, "分步快照不能在其他步骤执行。", "partial", 409)
+
     order, cache, skipped, items = {}, {}, list(stage.get("skipped", [])), []
     for key in providers:
+        spec = providers[key]
+        if spec["kind"] == "judge":
+            order[key] = list(nodes.keys())  # judge runs after image generation
+            continue
         source = links[key, "text"][0]
         chain = []
-        while (source, "text") in links:
+        seen = set()
+        while (source, "text") in links and source not in seen:
+            seen.add(source)
             chain.append(source)
             source = links[source, "text"][0]
         order[key] = chain
     allowed = set(order[stop] + [stop]) if stop else None
+
+    sem_hash = (resolution or {}).get("resolutionHash", "")
+    dyn_refs = (resolution or {}).get("selectedRefs", [])
 
     def trace(src, port):
         if (src, port) in cache:
             return cache[src, port]
         node = nodes[src]
         kind, params = TYPES[node["type"]]["key"], node["data"]
-        if kind == "Request":
+        if kind in ("Request", "SceneInput"):
             return body["request"], True, False
+        if kind == "AssetCompose":
+            if resolution is not None:
+                if resolution.get("blockingFault"):
+                    bf = resolution["blockingFault"]
+                    fail(bf["error"], bf["code"], 409, node=src)
+                value = resolution["shotText"]
+            else:
+                value = body["request"]
+            cache[src, port] = (value, True, False)
+            return value, True, False
         value, taken, pending = trace(*links[src, "text"])
         if taken:
             if kind == "Template":
@@ -140,34 +173,66 @@ def project(graph, lock, body, stop=None):
                 taken = (params["keyword"] in value) == (port == "hit")
             elif kind == "FixedText":
                 check(not pending, "请先固定前面的文字步骤。", "fixed_input")
-                value = fixed(lock["frozen"][src], value, body)
+                value = fixed(lock["frozen"][src], value, body, semantic_hash=sem_hash)
             elif kind == "LLM":
                 if src in lock.get("frozen", {}):
-                    value = lock["frozen"][src]["text"]
+                    skill_sha = ""
+                    value = fixed(lock["frozen"][src], value, body, semantic_hash=sem_hash, skill_hash=skill_sha)
                 else:
                     value = f"⟪待生成 · {src} → {providers[src]['field']}⟫"
                     pending = True
             elif kind == "References":
-                fail("合成色卡仅供本机绘制。请使用「版本参考图」与图片编辑模型。", "capability", node=src)
+                fail("合成色卡仅供本机绘制。请使用「版本参考图」或语义资产检索与图片编辑模型。", "capability", node=src)
         cache[src, port] = (value, taken, pending)
         return value, taken, pending
 
     for key in sorted(providers, key=lambda k: len(order[k])):
-        spec = providers[key]
+        spec = dict(providers[key])
         try:
             if allowed is not None and key not in allowed:
                 skipped.append(key)
+                continue
+            if spec["kind"] == "judge":
+                seats = spec.get("seats", [])
+                items.append(dict(
+                    spec,
+                    prompt=spec.get("rubric", ""),
+                    pending=True,
+                    previewText=f"多模态评委（{len(seats)} 席，仅发送匿名候选图）",
+                    images=0,
+                    actionCount=len(seats),
+                ))
                 continue
             value, active, pending = trace(*links[key, "text"])
             if not active:
                 skipped.append(key)
                 continue
+            if spec.get("dynamicRefs"):
+                refs = [
+                    {
+                        "id": r["material_id"], "version": r["material_version"],
+                        "label": r["label"], "purpose": r["purpose"],
+                        "image": r["image"], "permissionRev": r.get("permissionRev", 0),
+                        "entity_name": r.get("entity_name", ""), "variant": r.get("variant", ""),
+                        "binding_id": r.get("binding_id", ""),
+                    }
+                    for r in dyn_refs
+                ]
+                if spec.get("requireRefs") and not refs:
+                    fail("参考图编辑至少需要 1 张有效参考图，已停止（不降级文生图）。", "asset_unavailable", 409, node=key)
+                spec["refs"] = refs
+                spec["kind"] = "edit" if refs else "image"
+                if spec["protocol"] == capabilities.GOOGLE:
+                    spec["referenceLabels"] = gemini.reference_labels([r["purpose"] for r in refs])
+                if refs:
+                    check(len(refs) <= max(spec["controls"]["max_refs"], 1),
+                          f"本场选中 {len(refs)} 张参考图，超过模型上限 {spec['controls']['max_refs']} 张。",
+                          "provider_refs", 409, node=key)
             planned = assemble(spec, value, body)
             details = {}
             if spec["protocol"] == capabilities.GOOGLE:
                 try:
                     refs = spec["refs"]
-                    # Bound the entire encoded payload, even with upstream text still pending.
                     ratio = spec["aspect_ratio"]
                     if spec.get("ratioBinding", {}).get("pending"):
                         ratio = max(spec["ratioBinding"]["allowed"], key=len)
@@ -185,7 +250,7 @@ def project(graph, lock, body, stop=None):
                     prompt=None if pending else planned,
                     pending=pending,
                     previewText=planned,
-                    images=int(spec["kind"] != "text"),
+                    images=int(spec["kind"] not in ("text", "judge")),
                 )
             )
         except Fault as exc:
@@ -193,14 +258,16 @@ def project(graph, lock, body, stop=None):
             raise
     check(stop is None or (items and items[-1]["node"] == stop), "本次请求未选择这一步。", "partial", 409)
     images = sum(i["images"] for i in items)
-    check(images <= 4 and len(items) <= 8, "单次运行最多包含 4 张模型图、8 次模型调用。", "limits")
+    total_actions = sum(i.get("actionCount", 1) for i in items)
+    check(images <= 4 and total_actions <= 10, "单次运行最多包含 4 张模型图、10 次模型调用。", "limits")
     return dict(
         actions=items,
-        count=len(items),
+        count=total_actions,
         images=images,
         variableOutput=any(q["protocol"] == capabilities.GOOGLE and q["images"] for q in items),
         skipped=skipped,
         fixedInput=bool(lock.get("frozen")),
-        cost=f"{len(items)} 次请求" if items else "离线本机",
+        cost=f"{total_actions} 次请求" if total_actions else "离线本机",
         stopAt=stop,
+        resolution=resolution,
     )

@@ -7,7 +7,7 @@ import re
 from urllib.parse import urlsplit
 
 _HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
-MODES = ("auto", "manual", "direct")
+MODES = ("direct", "manual", "auto")
 
 
 def _clean_host(host: str) -> str | None:
@@ -92,13 +92,15 @@ def normalize_mode(mode: str | None, port: int = 0) -> str:
         return mode
     if isinstance(port, int) and port > 0:
         return "manual"
-    return "auto"
+    return "direct"
 
 
-def resolve_proxy(mode: str | None = "auto", port: int = 0, host: str = "127.0.0.1", *, ca=None) -> tuple[str, int] | None:
-    """Resolve effective (host, port) HTTP CONNECT proxy or None for direct."""
-    if ca is not None:
-        return None
+def resolve_proxy(mode: str | None = "direct", port: int = 0, host: str = "127.0.0.1", *, ca=None) -> tuple[str, int] | None:
+    """Resolve effective (host, port) HTTP CONNECT proxy or None for direct.
+
+    Option A policy: new connections default to 'direct' (no silent system proxy inheritance).
+    In isolated lab mode (ca is not None), only explicit local 127.0.0.1 manual proxy is permitted.
+    """
     actual = normalize_mode(mode, port)
     if actual == "direct":
         return None
@@ -106,7 +108,11 @@ def resolve_proxy(mode: str | None = "auto", port: int = 0, host: str = "127.0.0
         cleaned = _clean_host(host or "127.0.0.1")
         if not cleaned or type(port) is not int or not 1 <= port <= 65535:
             return None
+        if ca is not None and cleaned != "127.0.0.1":
+            return None
         return (cleaned, port)
+    if ca is not None:
+        return None
     info = detect_system_proxy()
     if info["detected"]:
         return (info["host"], info["port"])
