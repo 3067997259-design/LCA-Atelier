@@ -89,10 +89,16 @@ class Studio:
         self.db.finish(id, result)
         return result
 
-    def _schedule(self, item):
+    def _schedule(self, item, *, gate=None):
+        def limited_run():
+            with gate:
+                return self._perform(item["id"])
         try:
             pool = self.external if item["bundle"]["lock"].get("providers") else self.queue
-            pool.submit(self._perform, item["id"])
+            if gate is None:
+                pool.submit(self._perform, item["id"])
+            else:
+                pool.submit(limited_run)
         except RuntimeError:
             self.db.reconcile(item["id"])
             fail("服务正在关闭，请重开后核对原单。", "stopping", 503)
@@ -441,9 +447,11 @@ class Studio:
         old_exec = stored["bundle"]["lock"].get("executionHash", stored["bundle"]["lock"]["hash"])
         new_exec = bundle["lock"].get("executionHash", bundle["lock"]["hash"])
         check(stored["state"] == "delivered" and stored["mode"] == mode
-              and stored["flow"] == flow and old_exec == new_exec
+              and stored["flow"] == flow and stored["rev"] == rev and old_exec == new_exec
+              and stored["bundle"]["lock"].get("providers") == bundle["lock"].get("providers")
+              and stored["bundle"]["lock"].get("frozen") == bundle["lock"].get("frozen")
               and stored["bundle"]["lock"]["implementation"] == bundle["lock"]["implementation"],
-              "试跑记录与当前工作流实现或逻辑不匹配。", "probe", 409)
+              "试跑记录与当前修订、实现或逻辑不匹配，请重新试跑。", "probe", 409)
         result = stored["result"]
         receipt = result["receipt"]
         outputs = [step["outputs"].get("png") for step in stored["trace"]
@@ -476,7 +484,7 @@ class Studio:
         finally:
             self.publishing.release()
 
-    def _trial(self, params, *, estimate=False):
+    def _trial(self, params, *, estimate=False, on_accept=None, gate=None):
         keys = ["flow", "rev", "request", "context", "sceneBody", "stopAt"]
         fields(params, keys if estimate else [*keys, "approval", "acceptCost", "acceptOutput", "quickRun"],
                ["flow", "rev"])
@@ -502,15 +510,15 @@ class Studio:
             bf = resolution["blockingFault"]
             fail(bf["error"], bf["code"], 409)
         if not bundle["lock"].get("providers"):
-            item = self.db.trial("preview", doc, bundle, body, resolution=resolution)
+            item = self.db.trial("preview", doc, bundle, body, resolution=resolution, on_accept=on_accept)
         else:
             mode = "step" if params.get("stopAt") is not None else "preview"
-            item = self.db.trial(mode, doc, bundle, body, permit=params, resolution=resolution)
-        self._schedule(item)
+            item = self.db.trial(mode, doc, bundle, body, permit=params, resolution=resolution, on_accept=on_accept)
+        self._schedule(item, gate=gate)
         return self._status(item)
 
-    def preview(self, params):
-        return self._trial(params)
+    def preview(self, params, *, on_accept=None, gate=None):
+        return self._trial(params, on_accept=on_accept, gate=gate)
 
     def estimate(self, params):
         return self._trial(params, estimate=True)

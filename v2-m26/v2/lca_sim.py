@@ -25,6 +25,7 @@ import struct
 import subprocess
 import sys
 import threading
+from contextlib import contextmanager
 import time
 import zlib
 
@@ -141,6 +142,20 @@ def _public_request(home: Path, method: str, path: str, *, body: bytes | None = 
         conn.close()
 
 
+def _check_receipt(job, target, expected_id=None):
+    rid = job.get("id") if isinstance(job, dict) else None
+    if (not isinstance(rid, str) or not re.fullmatch(r"[0-9a-f]{32}", rid)
+            or (expected_id is not None and rid != expected_id)
+            or job.get("schema") != SCENE_SCHEMA or job.get("target") != target
+            or job.get("release") != target["release"] or job.get("can_retry") is not False
+            or job.get("status_url") != f"/v1/renders/{rid}"
+            or job.get("image_url") != f"/v1/renders/{rid}/image"
+            or job.get("state") not in ("queued", "running", "delivered", "failed", "unknown", "rejected")
+            or job.get("pending") is not (job["state"] in ("queued", "running"))
+            or job.get("ready") is not (job["state"] == "delivered")):
+        raise RuntimeError("Job receipt correlation mismatch")
+
+
 def _verify_png_strict(job: dict, raw: bytes) -> dict:
     w, h = job.get("width"), job.get("height")
     sha_hex = hashlib.sha256(raw).hexdigest()
@@ -169,7 +184,7 @@ def _verify_png_strict(job: dict, raw: bytes) -> dict:
     stride = 1 + w * (3 if raw[25] == 2 else 4)
     dec = zlib.decompressobj()
     px = dec.decompress(packed, h * stride + 1)
-    if len(px) != h * stride or not dec.eof or dec.unused_data:
+    if len(px) != h * stride or not dec.eof or dec.unused_data or any(x > 4 for x in px[::stride]):
         raise RuntimeError("PNG pixel stream invalid")
     return {"width": w, "height": h, "bytes": len(raw), "sha256": sha_hex}
 
@@ -190,10 +205,15 @@ class MockLCA:
         self.db_path = self.state_dir / "mock_lca.sqlite"
         self._init_db()
 
-    def _conn(self) -> sqlite3.Connection:
+    @contextmanager
+    def _conn(self):
         c = sqlite3.connect(self.db_path, timeout=8)
         c.row_factory = sqlite3.Row
-        return c
+        try:
+            with c:
+                yield c
+        finally:
+            c.close()
 
     def _init_db(self) -> None:
         with self._conn() as db:
@@ -265,16 +285,20 @@ class MockLCA:
         target = caps["target"]
         if target["mode"] != "local" and not self.allow_external_lab:
             raise RuntimeError("Target mode is external — blocked by Mock LCA default local-only guard")
+        key = idem_key if idem_key is not None else secrets.token_hex(16)
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,96}", key):
+            raise ValueError("Invalid idempotency key")
 
         with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
             ws = dict(db.execute("SELECT * FROM world_state WHERE id=1").fetchone())
             gen = ws["generation"] + 1
             sc = dict(scene_template["scene"])
             db.execute(
-                "UPDATE world_state SET world_id=?,branch_id=?,event_id=?,scene_id=?,revision=?,slot=?,generation=? WHERE id=1",
+                "UPDATE world_state SET world_id=?,branch_id=?,event_id=?,scene_id=?,revision=?,slot=?,generation=?,current_image=NULL,current_order=NULL WHERE id=1",
                 (sc["world_id"], sc["branch_id"], sc["event_id"], sc["id"], sc["revision"], slot, gen),
             )
-            key = idem_key or secrets.token_hex(16)
+            db.execute("UPDATE orders SET disposition='archived_late' WHERE disposition='current_candidate'")
             body = {
                 "schema": SCENE_SCHEMA,
                 "workflow": "lca-scene",
@@ -297,19 +321,38 @@ class MockLCA:
 
         t0 = time.monotonic()
         raw_bytes = body_raw.encode("utf-8")
-        if self.use_cli:
-            rc, resp = self._run_render_cli(["--body-stdin", "--key", key, "--submit-only", "--timeout", str(int(timeout))], raw_bytes)
-            elapsed_ms = round((time.monotonic() - t0) * 1000)
-            http_status = resp.get("http", 0)
-            job = resp.get("job") or resp
-        else:
-            http_status, _, data = _public_request(
-                self.atelier_home, "POST", "/v1/renders", body=raw_bytes, idem_key=key, timeout=timeout
-            )
-            elapsed_ms = round((time.monotonic() - t0) * 1000)
-            job = json.loads(data.decode("utf-8"))
+        http_status = 0
+        try:
+            if self.use_cli:
+                rc, resp = self._run_render_cli(["--body-stdin", "--key", key, "--submit-only", "--timeout", str(int(timeout))], raw_bytes)
+                http_status = resp.get("http", 0)
+                job = resp.get("job") or resp
+                if rc and http_status in (200, 202):
+                    raise RuntimeError("CLI rejected receipt")
+            else:
+                http_status, _, data = _public_request(
+                    self.atelier_home, "POST", "/v1/renders", body=raw_bytes, idem_key=key, timeout=timeout
+                )
+                job = json.loads(data.decode("utf-8"))
+            if http_status in (200, 202):
+                _check_receipt(job, target)
+            elif not 400 <= http_status < 500 or not isinstance(job, dict):
+                raise RuntimeError("No definitive receipt")
+        except (OSError, ValueError, RuntimeError, http.client.HTTPException, subprocess.SubprocessError):
+            with self._conn() as db:
+                db.execute("UPDATE orders SET state='receipt_lost', submit_count=1, updated_at=? "
+                           "WHERE idem_key=? AND job_id IS NULL", (time.time(), key))
+                self._log(db, "receipt_unconfirmed", {"key": key, "server_http": http_status})
+            return {"ok": False, "key": key, "receipt_lost": True, "code": "lookup_required", "http": http_status}
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
 
         with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT * FROM orders WHERE idem_key=?", (key,)).fetchone()
+            if existing["job_id"]:
+                _check_receipt(job, target, existing["job_id"])
+                return {"ok": True, "key": key, "id": existing["job_id"], "state": existing["state"],
+                        "release": existing["release"], "http": http_status, "submit_ms": elapsed_ms}
             if simulate_lost_receipt:
                 # Client crashes / loses receipt right after server accepted — job_id stays NULL!
                 db.execute(
@@ -353,26 +396,31 @@ class MockLCA:
             job = json.loads(data.decode("utf-8"))
         if http_status != 200:
             return {"ok": False, "http": http_status, "code": job.get("code"), "error": job.get("error")}
-        if job.get("target") != orig_target:
-            raise RuntimeError("Lookup returned mismatched target")
+        _check_receipt(job, orig_target, row["job_id"])
         with self._conn() as db:
-            db.execute(
-                "UPDATE orders SET job_id=?, release=?, state=?, updated_at=? WHERE idem_key=?",
-                (job["id"], job["release"], job["state"], time.time(), idem_key),
-            )
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT job_id FROM orders WHERE idem_key=?", (idem_key,)).fetchone()
+            _check_receipt(job, orig_target, current["job_id"])
+            if not current["job_id"]:
+                db.execute(
+                    "UPDATE orders SET job_id=?, release=?, state=?, updated_at=? WHERE idem_key=?",
+                    (job["id"], job["release"], job["state"], time.time(), idem_key),
+                )
             self._log(db, "recovered_via_lookup", {"key": idem_key, "job_id": job["id"], "state": job["state"]})
         return {"ok": True, "key": idem_key, "id": job["id"], "state": job["state"], "target": job["target"]}
 
     def advance_world(self, *, revision: int | None = None, branch_id: str | None = None,
                       event_id: str | None = None, note: str = "") -> dict:
         with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
             ws = dict(db.execute("SELECT * FROM world_state WHERE id=1").fetchone())
             new_rev = revision if revision is not None else ws["revision"] + 1
             new_br = branch_id or ws["branch_id"]
             new_ev = event_id or ws["event_id"]
             new_gen = ws["generation"] + 1
+            db.execute("UPDATE orders SET disposition='archived_late' WHERE disposition='current_candidate'")
             db.execute(
-                "UPDATE world_state SET branch_id=?, event_id=?, revision=?, generation=? WHERE id=1",
+                "UPDATE world_state SET branch_id=?, event_id=?, revision=?, generation=?, current_image=NULL, current_order=NULL WHERE id=1",
                 (new_br, new_ev, new_rev, new_gen),
             )
             self._log(db, "world_advanced", {"branch": new_br, "event": new_ev, "revision": new_rev, "gen": new_gen, "note": note})
@@ -395,13 +443,14 @@ class MockLCA:
         if st != 200:
             return {"ok": False, "http": st, "code": job.get("code")}
         # Strict correlation checks (§5)
-        if (job.get("id") != order["job_id"] or job.get("release") != order["release"]
-                or job.get("target") != orig_target or job.get("release") != orig_target["release"]):
+        _check_receipt(job, orig_target, order["job_id"])
+        if job["release"] != order["release"] or (order["sha256"] and job.get("sha256") != order["sha256"]):
             raise RuntimeError("Job receipt correlation mismatch!")
 
         if job["state"] in ("queued", "running"):
             with self._conn() as db:
-                db.execute("UPDATE orders SET state=?, updated_at=? WHERE idem_key=?", (job["state"], time.time(), idem_key))
+                db.execute("UPDATE orders SET state=?, updated_at=? WHERE idem_key=? AND state IN ('queued','running')",
+                           (job["state"], time.time(), idem_key))
             return {"ok": True, "state": job["state"], "ready": False}
 
         if job["state"] != "delivered":
@@ -419,13 +468,17 @@ class MockLCA:
             return {"ok": False, "http": ist, "code": "image_unavailable"}
         verified_img = _verify_png_strict(job, raw)
         out_path = self.cache_dir / f"{verified_img['sha256']}.png"
-        if not out_path.exists():
+        if not out_path.is_file() or out_path.read_bytes() != raw:
             tmp = self.cache_dir / f".{secrets.token_hex(8)}.part"
             tmp.write_bytes(raw)
             os.replace(tmp, out_path)
 
         # Re-compare against LIVE world state AFTER download & BEFORE display (§4.6)
         with self._conn() as db:
+            db.execute("BEGIN IMMEDIATE")
+            order = dict(db.execute("SELECT * FROM orders WHERE idem_key=?", (idem_key,)).fetchone())
+            if order["job_id"] != job["id"] or (order["sha256"] and order["sha256"] != verified_img["sha256"]):
+                raise RuntimeError("Changed job or delivery hash")
             ws = dict(db.execute("SELECT * FROM world_state WHERE id=1").fetchone())
             still_current = (
                 ws["world_id"] == order["world_id"]
@@ -437,7 +490,7 @@ class MockLCA:
                 and ws["generation"] == order["generation"]
             )
             disposition = "current_candidate" if still_current else "archived_late"
-            ready_ms = round((time.time() - order["created_at"]) * 1000)
+            ready_ms = order["ready_ms"] if order["ready_ms"] is not None else round((time.time() - order["created_at"]) * 1000)
             db.execute(
                 "UPDATE orders SET state='delivered', disposition=?, image_path=?, sha256=?, ready_ms=?, updated_at=? WHERE idem_key=?",
                 (disposition, str(out_path), verified_img["sha256"], ready_ms, time.time(), idem_key),
@@ -454,7 +507,7 @@ class MockLCA:
             "ok": True, "state": "delivered", "ready": True, "disposition": disposition,
             "path": str(out_path), "sha256": verified_img["sha256"],
             "width": verified_img["width"], "height": verified_img["height"],
-            "adoption": "pending",
+            "adoption": order["adoption"],
         }
 
     def set_adoption(self, idem_key: str, adoption: str) -> dict:
@@ -467,6 +520,7 @@ class MockLCA:
 
     def snapshot(self) -> dict:
         with self._conn() as db:
+            db.execute("BEGIN")
             ws = dict(db.execute("SELECT * FROM world_state WHERE id=1").fetchone())
             orders = [dict(r) for r in db.execute("SELECT * FROM orders ORDER BY created_at DESC")]
             events = [dict(r) for r in db.execute("SELECT * FROM timeline ORDER BY seq DESC LIMIT 50")]
@@ -539,7 +593,12 @@ def serve_console(sim: MockLCA, port: int) -> None:
                     o = next((x for x in st["orders"] if x["idem_key"] == key and x["image_path"]), None)
                     if not o:
                         return self._send(404, {"error": "not found"})
-                    return self._send(200, Path(o["image_path"]).read_bytes(), "image/png")
+                    if not re.fullmatch("[0-9a-f]{64}", o["sha256"] or ""):
+                        raise RuntimeError("Invalid cached image hash")
+                    raw = (sim.cache_dir / (o["sha256"] + ".png")).read_bytes()
+                    if hashlib.sha256(raw).hexdigest() != o["sha256"]:
+                        raise RuntimeError("Cached image corrupt: claim original order again")
+                    return self._send(200, raw, "image/png")
                 self._send(404, {"error": "not found"})
             except Exception as exc:
                 self._send(409, {"ok": False, "error": str(exc)})

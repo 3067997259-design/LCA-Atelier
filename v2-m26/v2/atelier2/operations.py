@@ -383,8 +383,10 @@ def vision_judge(ctx, data, values):
     ctx.count("judges", 2)
     local_res = review.judge(ctx.archive, batch, "balanced", ctx.run, ctx.job, ctx.current)
     seats = []
-    for s_idx, seat_row in enumerate(local_res["seats"][:2], 1):
-        scores = {al: seat_row["scores"][alias_to_idx[al]] for al in aliases}
+    for s_idx, seat_row in enumerate(local_res["panel"][:2], 1):
+        # Each local seat randomizes its own aliases. Join through the original batch index.
+        indexed = {seat_row["assignments"][vote["alias"]]: vote["score"] for vote in seat_row["rows"]}
+        scores = {al: indexed[alias_to_idx[al]] for al in aliases}
         seats.append({
             "seat": f"local_sim_{s_idx}", "kind": "local_sim", "status": "ok",
             "scores": scores, "reasons": {al: "程序亮度与饱和度统计（非视觉模型）" for al in aliases},

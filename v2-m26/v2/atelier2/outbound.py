@@ -225,7 +225,7 @@ def project(graph, lock, body, stop=None, *, resolution=None):
                 if spec["protocol"] == capabilities.GOOGLE:
                     spec["referenceLabels"] = gemini.reference_labels([r["purpose"] for r in refs])
                 if refs:
-                    check(len(refs) <= max(spec["controls"]["max_refs"], 1),
+                    check(len(refs) <= spec["controls"]["max_refs"],
                           f"本场选中 {len(refs)} 张参考图，超过模型上限 {spec['controls']['max_refs']} 张。",
                           "provider_refs", 409, node=key)
             planned = assemble(spec, value, body)

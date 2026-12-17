@@ -30,18 +30,15 @@ class Tunnel(unittest.TestCase):
 
     def test_limits(self):
         with patch.object(socket, "socket", side_effect=AssertionError("no dial allowed")):
-            t.check_proxy(7897, BASE, t.GEMINI, None)
-            for port in (True, False, "7897", 7897.0, -1, 80, 65536, None):
+            t.check_proxy("manual", 7897)
+            for port in (True, False, "7897", 7897.0, -1, 0, 65536, None):
                 with self.assertRaises(t.TransportError):
-                    t.list_models(BASE, KEY, proxy_port=port)
+                    t.list_models(BASE, KEY, proxy_mode="manual", proxy_port=port)
             with self.assertRaises(t.TransportError):
-                t.check_proxy(7897, BASE, t.GEMINI, Path("lab.pem"))
-            for base, protocol in ((BASE, t.OPENAI), ("https://custom.test/v1beta", t.GEMINI),
-                                   (BASE.replace("/v1beta", ":8080/v1beta"), t.GEMINI),
-                                   (BASE.replace("/v1beta", "/tenant/v1beta"), t.GEMINI)):
-                with self.assertRaises(t.TransportError) as error:
-                    t.submit(t.prepare(base, "image", MODEL, "paper", protocol=protocol), KEY, proxy_port=7897)
-                self.assertEqual(error.exception.code, "provider_proxy_policy")
+                t.check_proxy("manual", 7897, "proxy.example", ca=Path("lab.pem"))
+            for host in ("https://invalid", "127.0.0.1:1234", "user@proxy"):
+                with self.assertRaises(t.TransportError):
+                    t.check_proxy("manual", 7897, host)
 
     @contextmanager
     def peer(self, reply=OK, *, bad_cert=False, delay=0):
@@ -86,7 +83,6 @@ class Tunnel(unittest.TestCase):
                                 str(len(payload)).encode() + b"\r\n\r\n" + payload)
 
         with (tempfile.TemporaryDirectory() as root, socket.socket() as listener,
-              patch.object(t, "_GOOGLE_HOST", HOST), patch.object(t, "_GOOGLE_BASE", ORIGIN),
               patch.object(ssl.SSLContext, "load_default_certs",
                            lambda ctx: ctx.load_verify_locations(cafile=str(Path(root) / "test-ca.pem"))),
               ThreadPoolExecutor(1) as pool):
@@ -101,7 +97,7 @@ class Tunnel(unittest.TestCase):
 
     def draw(self, port, timeout=3):
         obj = t.prepare(ORIGIN, "image", MODEL, "paper", protocol=t.GEMINI, aspect_ratio="3:4", image_size="1K")
-        return t.submit(obj, KEY, proxy_port=port, timeout=timeout,
+        return t.submit(obj, KEY, proxy_mode="manual", proxy_port=port, timeout=timeout,
                         before_send=lambda: self.events.append("approved"))
 
     def test_image(self):
@@ -111,7 +107,7 @@ class Tunnel(unittest.TestCase):
 
     def test_catalog(self):
         with self.peer() as port:
-            self.assertEqual(t.list_models(ORIGIN, KEY, proxy_port=port)["models"], [])
+            self.assertEqual(t.list_models(ORIGIN, KEY, proxy_mode="manual", proxy_port=port)["models"], [])
         self.assertEqual(self.events, ["connect", HOST, "provider"])
 
     def test_wrong_certificate(self):

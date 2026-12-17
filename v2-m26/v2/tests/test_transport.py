@@ -93,10 +93,10 @@ class Offline(unittest.TestCase):
             ("unknown", MODEL, PROMPT, {}), ("image", " ", PROMPT, {}), ("image", "m\n", PROMPT, {}),
             ("image", self.labkey, PROMPT, {}), ("image", MODEL, "a" * 32001, {}),
             ("image", MODEL, " \n", {}), ("image", MODEL, "\x00", {}), ("text", MODEL, "\udfff", {}),
-            ("text", MODEL, PROMPT, {"size": "1024x1024"}), ("image", MODEL, PROMPT, {"size": "3x2"}),
-            ("image", MODEL, PROMPT, {"system": "a"}), ("image", MODEL, PROMPT, {"quality": "hd"}),
+            ("text", MODEL, PROMPT, {"size": "1024x1024"}), ("image", MODEL, PROMPT, {"size": "3/2"}),
+            ("image", MODEL, PROMPT, {"system": "a"}), ("image", MODEL, PROMPT, {"quality": "hd\n"}),
             ("image", MODEL, PROMPT, {"refs": [synthetic()]}), ("edit", MODEL, PROMPT, {}),
-            ("edit", MODEL, PROMPT, {"refs": [synthetic()] * 5}),
+            ("edit", MODEL, PROMPT, {"refs": [synthetic()] * 9}),
             ("edit", MODEL, PROMPT, {"refs": [synthetic(fmt="JPEG")]}),
             ("edit", MODEL, PROMPT, {"refs": ["local.png"]}),
             ("edit", MODEL, PROMPT, {"refs": [b"invalid"]})

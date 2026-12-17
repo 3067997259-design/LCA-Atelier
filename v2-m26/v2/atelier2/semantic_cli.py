@@ -17,7 +17,7 @@ GROUPS = {
     "exp": "M2.7 对照实验与受控多候选批次",
 }
 
-UNIQUE_OPTIONS = ("--scene-file", "--scope-file")
+UNIQUE_OPTIONS = ("--scene-file", "--scope-file", "--reason")
 
 
 def _read_json_input(file_path: str | None, use_stdin: bool) -> dict:
@@ -175,6 +175,11 @@ def register(command, number):
     p = command("exp cancel", "取消批次中尚未发送的子单 (E3)")
     p.add_argument("id")
 
+    p = command("exp decide", "记录批次决定，采用已交付子单或全拒 (E3)")
+    p.add_argument("id", help="批次 ID")
+    p.add_argument("decision", help="子单运行号或 reject_all")
+    p.add_argument("--reason", default="", help="决定理由")
+
 
 def execute(args):
     k = args.key
@@ -307,6 +312,8 @@ def execute(args):
         return call("/api/experiments/batch", _read_json_input(args.file, args.stdin))
     if k == "exp cancel":
         return call("/api/experiments/cancel", {"id": args.id})
+    if k == "exp decide":
+        return call("/api/experiments/decide", {"id": args.id, "decision": args.decision, "reason": args.reason})
     return None
 
 

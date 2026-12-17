@@ -410,8 +410,9 @@ class Registry:
 
     def _judge_permission(self, tx, data):
         conn = setting(self.db, tx, "connection", identifier(data.get("connection"), "服务商 ID"))
-        allow_cand = bool(data.get("allowCandidates", True))
-        allow_refs = bool(data.get("allowReferences", False))
+        allow_cand = data.get("allowCandidates", False)
+        allow_refs = data.get("allowReferences", False)
+        check(type(allow_cand) is bool and type(allow_refs) is bool, "视觉评审许可须使用布尔值。")
         data.update(connectionRev=conn["rev"], vault=self.vault,
                     allowCandidates=allow_cand, allowReferences=allow_refs)
 

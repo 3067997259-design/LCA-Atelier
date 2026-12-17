@@ -30,8 +30,8 @@ _USAGE = {
 
 def normalize_model(model):
     """Only one validated path segment; optionally accept the directory prefix."""
-    if type(model) is str:
-        name = model.strip().removeprefix("models/")
+    if type(model) is str and model == model.strip():
+        name = model.removeprefix("models/")
         if (_NAME.fullmatch(name) and ".." not in name and not name.endswith(".")
                 and not looks_like_key(name)):
             return name
@@ -136,17 +136,17 @@ def _final_parts(data):
     if type(feedback) is not dict:
         _unknown("provider_json", "Gemini 提示反馈格式异常。")
     if feedback.get("blockReason"):
-        _unknown("provider_blocked", f"请求被内容策略拦截（{feedback.get('blockReason')}）。")
+        _unknown("provider_blocked", "请求被内容策略拦截。")
     candidates = data.get("candidates")
-    if type(candidates) is not list or len(candidates) < 1 or type(candidates[0]) is not dict:
-        _unknown("provider_count", "Gemini 未返回候选结果。")
+    if type(candidates) is not list or len(candidates) != 1 or type(candidates[0]) is not dict:
+        _unknown("provider_count", "Gemini 单次请求需恰好一份候选结果。")
     item = candidates[0]
-    if item.get("finishReason") not in ("STOP", None):
+    if item.get("finishReason") != "STOP":
         reason = item.get("finishReason")
         if reason in ("SAFETY", "IMAGE_SAFETY", "PROHIBITED_CONTENT",
                       "IMAGE_PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION"):
             _unknown("provider_blocked", f"生成结果被安全策略拦截（{reason}）。")
-        _unknown("provider_finish", f"生成提前结束（{reason}）。")
+        _unknown("provider_finish", "生成提前结束或未提供明确的完成标志。")
     content = item.get("content")
     if type(content) is not dict or content.get("role", "model") != "model":
         _unknown("provider_content", "响应缺少模型输出内容。")
@@ -237,12 +237,12 @@ def decode_body(raw, kind, key, *, aspect_ratio="", image_size=""):
                 _unknown("provider_text", "文字模型未返回有效文本。")
             result["text"] = text
         else:
-            if len(images) < 1:
-                _unknown("provider_count", "模型未返回图片，仅返回了文字或空响应。")
+            if len(images) != 1:
+                _unknown("provider_count", "单图工作流需恰好一张最终图片。")
             blob = images[0]
             mime = blob.get("mimeType")
             if mime not in ("image/png", "image/jpeg", "image/webp"):
-                _unknown("provider_mime", f"不支持的图片格式（{mime}）。")
+                _unknown("provider_mime", "不支持的图片格式。")
             result.update(decode_image(blob.get("data"), key, mime=mime))
             note = _dimension_note(result["image"], aspect_ratio, image_size)
             if note:

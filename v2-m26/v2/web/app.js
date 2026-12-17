@@ -242,6 +242,11 @@ function remoteGraph() {
     || (short(n.type) === 'VisionJudge' && n.data?.judgeMode === 'model'));
 }
 function sceneGraph() { return s.flow?.graph?.nodes?.some(n => short(n.type) === 'SceneInput'); }
+function trialInput() {
+  return sceneGraph() && s.sceneBody
+    ? {sceneBody: {...clone(s.sceneBody), request: s.request}}
+    : {request: s.request, context: clone(s.context)};
+}
 function runTitle(r) { return (modes[r.mode] || r.mode) + ' · ' + (r.release || 'r' + r.rev); }
 
 function syncStale() {
@@ -257,7 +262,9 @@ function syncStale() {
   });
   // Layout-decoupled: dragging node positions does NOT mark artwork stale!
   s.stale = !!s.run && (!!changed || !!s.error || s.request !== s.run.request ||
-    !equal(s.context, s.run.context || {}) || !equal(execGraph(s.run.graph), execGraph(s.flow.graph)));
+    !equal(trialInput(), s.run.sceneBody ? {sceneBody: s.run.sceneBody} :
+      {request: s.run.request, context: s.run.context || {}}) ||
+    !equal(execGraph(s.run.graph), execGraph(s.flow.graph)));
 }
 
 function top() {
@@ -296,6 +303,7 @@ function prompt() {
   }
   const ctx = Object.keys(s.context).length;
   $('contextBtn').innerHTML = icon(ctx ? 'tune' : 'add', 13) + (ctx ? '上下文 · ' + ctx : '上下文');
+  if (sceneGraph()) $('contextBtn').innerHTML = icon('tune', 13) + (s.sceneBody ? '场景已载入' : '编辑场景');
   $('try').innerHTML = icon(s.pending ? 'spin' : 'play', 15) + (s.pending ? '生成中' : '运行');
   $('try').disabled = s.pending;
 
@@ -466,6 +474,8 @@ async function openFlow(id, {silent = false, prior = null, trial = null} = {}) {
     ? '透明玻璃杯旁有一只橘子，晨光穿过窗棂，投下细长的影子。' : s.state.example;
   s.request = prior?.request ?? run?.request ?? example;
   s.context = clone(prior?.context || run?.context || {});
+  s.sceneBody = clone((prior || run)?.sceneBody || null);
+  s.lastResolution = null;
   remember('current', flow.id);
   board.ids.clear(); board.inspector = false; board.edge = ''; board.connection = null; board.setMode('cursor');
   await go('canvas');
@@ -516,7 +526,7 @@ function newFlow(type) {
     const next = form.get('name').trim();
     if (!next) throw apiError('请输入工作流名称');
     if (type === 'rename') { commit(s.flow.graph, {name: next}); return; }
-    const prior = type === 'duplicate' ? {request: s.request, context: clone(s.context)} : null;
+    const prior = type === 'duplicate' ? {request: s.request, context: clone(s.context), sceneBody: clone(s.sceneBody)} : null;
     let data;
     if (type === 'new') {
       if (dirty()) await save(false);
@@ -728,7 +738,7 @@ async function confirmModel(stopAt = null) {
   if (s.pending) return;
   checkText(s.request);
   await save(false);
-  const payload = {flow: s.flow.id, rev: s.flow.rev, request: s.request, context: clone(s.context), ...(stopAt ? {stopAt} : {})};
+  const payload = {flow: s.flow.id, rev: s.flow.rev, ...trialInput(), ...(stopAt ? {stopAt} : {})};
   const estimate = await request('/api/estimate', payload);
   modal(stopAt ? '分步运行预览' : '运行预演', models.projection(estimate),
     stopAt ? '运行到这里' : '确认并运行', async () => {
@@ -757,13 +767,14 @@ async function preview(existing = null, {stopAt = null, forceModal = false} = {}
     if (remoteGraph()) {
       const mode = s.reg?.preferences?.confirmMode || 'smart';
       const imgCount = s.flow.graph.nodes.filter(n => short(n.type) === 'Generate').length;
-      if (forceModal || mode === 'always' || (!stopAt && imgCount > 1)) {
+      const judges = s.flow.graph.nodes.some(n => short(n.type) === 'VisionJudge' && n.data?.judgeMode === 'model');
+      if (forceModal || sceneGraph() || judges || mode === 'always' || (!stopAt && imgCount > 1)) {
         return exclusive(() => confirmModel(stopAt));
       }
     }
   }
   const token = epoch;
-  const context = clone(s.context);
+  const input = trialInput();
   s.error = ''; s.lastErr = null; s.progress = ''; s.pending = true;
   startTimer();
   render(false, true);
@@ -774,7 +785,7 @@ async function preview(existing = null, {stopAt = null, forceModal = false} = {}
         await save(false);
         const body = {
           flow: s.flow.id, rev: s.flow.rev,
-          ...(sceneGraph() && s.sceneBody ? {sceneBody: {...s.sceneBody, request: text}} : {request: text, context}),
+          ...input,
           ...(stopAt ? {stopAt} : {}),
           ...(remoteGraph() ? {quickRun: true} : {}),
         };
@@ -823,7 +834,8 @@ async function plan(publish, probeRun = '') {
   const args = {flow: s.flow.id, rev: s.flow.rev};
   if (probeRun) {
     args.probeRun = probeRun;
-  } else if (remoteGraph() && s.run?.ready && s.run.mode === 'preview' && s.run.flow === s.flow.id && !s.stale) {
+  } else if (remoteGraph() && s.run?.ready && s.run.mode === 'preview' &&
+             s.run.flow === s.flow.id && s.run.rev === s.flow.rev && !s.stale) {
     args.probeRun = s.run.id;
   }
   const p = await request('/api/plan', args);
@@ -834,7 +846,7 @@ async function plan(publish, probeRun = '') {
   if (publish) {
     const scopeHtml = semantic.scopeDiffHtml(p, liveOverview);
     modal('发布为线上版本', views.planPanel(p, true, s.specs, candidate, s.request, s.context) + scopeHtml,
-      '确认发布', async form => {
+      p.canPublish ? '确认发布' : '', p.canPublish ? async form => {
         let finalArgs = {...args};
         let finalPlan = p;
         if (p.scopeDiff) {
@@ -847,12 +859,27 @@ async function plan(publish, probeRun = '') {
           };
           finalArgs = {...args, scopeApproval};
           finalPlan = await request('/api/plan', finalArgs);
+          const scope = finalPlan.scopeDiff.releaseScope;
+          const unchanged = (selected, live) => selected.every(x =>
+            live.some(y => y.id === x.id && y.rev === x.rev));
+          if (p.epoch !== finalPlan.epoch || !equal(p.outbound, finalPlan.outbound) ||
+              !unchanged(scope.entities, liveOverview.entities) ||
+              !unchanged(scope.bindings, liveOverview.bindings)) {
+            throw apiError('发布入口、资产版本或外发预演已变化，请关闭窗口并重新核对。');
+          }
+        }
+        if (finalPlan.external) {
+          finalArgs.grant = {
+            cap: Number(form.get('grantCap')), parallel: Number(form.get('grantParallel')),
+            hours: Number(form.get('grantHours')), acceptCost: 'count',
+            ...(finalPlan.outbound.variableOutput ? {acceptOutput: 'variable'} : {}),
+          };
         }
         const result = await request('/api/publish', {...finalArgs, approval: finalPlan.approval, epoch: finalPlan.epoch});
         await refreshState();
         if (s.tab === 'versions') $('versions').innerHTML = views.versions(s);
         toast(`已发布线上版本 ${result.active}`);
-      }, p.external || p.scopeDiff ? 'outbound' : '');
+      } : null, p.external || p.scopeDiff ? 'outbound' : '');
   } else {
     modal('运行预演', views.planPanel(p, false, s.specs, candidate, s.request, s.context),
       '确认并运行', async () => {
@@ -987,6 +1014,7 @@ async function restoreTrial(r) {
 
 async function retry(r) {
   s.request = r.request; s.context = clone(r.context || {}); s.error = '';
+  s.sceneBody = clone(r.sceneBody || null); s.lastResolution = null;
   await go('canvas'); board.choose(); render();
   $('request').focus();
   toast('已填入提示词，点击「运行」即可重新生成');
@@ -1242,7 +1270,7 @@ function act(name, el) {
       `<label class="field"><span>画面描述</span>
         <textarea autofocus rows="10" name="request" spellcheck="false" required>${esc(s.request)}</textarea></label>`,
       '确定', form => { checkText(form.get('request')); s.request = form.get('request'); s.error = ''; render(); }, 'outbound');
-    case 'clear-context': s.context = {}; $('modal').close(); render(); return;
+    case 'clear-context': s.context = {}; s.sceneBody = null; s.lastResolution = null; $('modal').close(); render(); return;
     case 'last-error': return modal('运行失败诊断', cherryError(s.lastErr || {message: s.error}));
     case 'try': return preview();
     case 'publish': case 'plan': return exclusive(() => plan(name === 'publish'));

@@ -138,9 +138,9 @@ def parser():
     p.add_argument("--scope-branches", help="逗号分隔的允许分支 ID 列表")
     p.add_argument("--accept-cost", choices=("count",), help="明确接受金额未知，仅限制次数和张数")
     p.add_argument("--accept-output", choices=("variable",), help="Google 生图实际输出张数未知，须单独接受")
-    p.add_argument("--cap", type=number, help="公开新单外发动作总上限，1 至 1000")
-    p.add_argument("--parallel", type=number, choices=(1, 2), help="公开新单并发上限")
-    p.add_argument("--hours", type=number, help="公开授权有效小时数，1 至 720")
+    p.add_argument("--cap", type=number, help="公开新单外发动作总上限，1 至 100000")
+    p.add_argument("--parallel", type=number, choices=(1, 2, 3, 4), help="公开新单并发上限")
+    p.add_argument("--hours", type=number, help="公开授权有效小时数，1 至 8760")
     command("release rollback", "切回已发布的版本，只影响新单", epoch=True).add_argument("release", help="如 V1")
     command("run list", "查看最近运行").add_argument(
         "--offset", type=int, default=0, help="跳过前 N 笔，每次最多 40 笔")
@@ -150,7 +150,7 @@ def parser():
         p = command("run " + name, title, flow=True, wait=name == "preview")
         source = p.add_mutually_exclusive_group(required=True)
         source.add_argument("request", nargs="?", help="绘制请求")
-        source.add_argument("--from", dest="parent", help="使用旧运行的请求和上下文")
+        source.add_argument("--from", dest="parent", help="使用旧运行的完整场景或文本及上下文，按当前草稿重新解析")
         source.add_argument("--request-file", help="读取本机 UTF-8 .txt 文件内容，适合多行长提示")
         source.add_argument("--scene-file", help="读取本机 UTF-8 lca.scene/1 JSON 场景文件")
         source.add_argument("--scene-stdin", action="store_true", help="从标准输入读取 lca.scene/1 JSON")
@@ -319,10 +319,15 @@ def run(args):
             body["request"] = provider_cli.request_file(args.request_file)
         if args.parent is not None:
             parent = read_run(args.parent)
-            body["request"] = parent["request"]
-            if parent.get("context"):
-                body["context"] = parent["context"]
+            if parent.get("sceneBody") is not None:
+                body.pop("request", None)
+                body["sceneBody"] = parent["sceneBody"]
+            else:
+                body["request"] = parent["request"]
+                if parent.get("context"):
+                    body["context"] = parent["context"]
         if args.context:
+            check("sceneBody" not in body, "结构化场景不能同时指定 --context。", "context")
             check(args.parent is None, "使用 --from 时沿用原上下文，不能同时指定 --context。", "context")
             context = {}
             for item in args.context:

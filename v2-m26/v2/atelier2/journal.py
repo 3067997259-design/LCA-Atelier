@@ -12,7 +12,7 @@ from . import graph, migration, semantics
 from .common import (Fault, atomic, check, digest, encode, fail, fields, identifier, parse, plain,
                      text_value, uid, utc)
 from .identity import owner_token
-from .provider_data import setting, store, verified
+from .provider_data import setting, store, update, verified
 from .scene_contract import SCENE_SCHEMA
 
 SCHEMA = """
@@ -484,7 +484,7 @@ class Journal:
                 self.providers.reserve(tx, item, resolution=resolved)
             return item, True
 
-    def trial(self, mode, doc, bundle, body, parent=None, *, permit=None, resolution=None):
+    def trial(self, mode, doc, bundle, body, parent=None, *, permit=None, resolution=None, on_accept=None):
         with self._intake() as (tx, insert):
             if parent is None:
                 check(self._flow(tx, doc["id"], expect=doc["rev"]) == doc, "草稿已变化", "conflict", 409)
@@ -494,6 +494,8 @@ class Journal:
                 item["orderResolution"] = resolution
             if bundle["lock"].get("providers"):
                 self.providers.reserve(tx, item, permit=permit, resolution=resolution)
+            if on_accept is not None:
+                on_accept(tx, item)
             return item
 
     def _item(self, tx, id, *, public=False, trace=False):
@@ -593,6 +595,16 @@ class Journal:
 
     def recover(self):
         with self.tx() as tx:
+            for raw in tx.execute("SELECT * FROM experiments WHERE kind='batch' AND status='submitting'").fetchall():
+                row = verified(self, "experiments", raw)
+                payload = parse(row["payload"])
+                children = payload["childRuns"]
+                status = "running"
+                if len(children) < payload["count"]:
+                    status = "partial" if children else "failed"
+                    payload["submissionError"] = {"slot": len(children) + 1, "code": "interrupted",
+                                                  "error": "批排受理中断，未受理的子单不会自动补投。"}
+                update(self, tx, "experiments", row, updated=utc(), status=status, payload=encode(payload))
             unfinished = tx.execute("SELECT id FROM runs WHERE state IN ('running','queued')").fetchall()
             for row in unfinished:
                 self._finish(tx, row[0], {"state": "unknown", "code": "interrupted",

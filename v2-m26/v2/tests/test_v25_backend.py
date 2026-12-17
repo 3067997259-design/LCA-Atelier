@@ -149,14 +149,14 @@ class StudioV25IntegrationTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_edition_port_and_legacy_guards(self):
-        self.assertEqual(common.PORT, 18950)
-        self.assertEqual(common.EDITION_MARK, b"atelier-m25-v1\n")
-        for old_port in (18740, 18840, 18940):
+        self.assertEqual(common.PORT, 19040)
+        self.assertEqual(common.EDITION_MARK, b"atelier-m26-v1\n")
+        for old_port in (18740, 18840, 18940, 18950):
             with self.assertRaises(Fault) as err:
                 server.serve(self.home, old_port)
             self.assertEqual(err.exception.code, "legacy_port")
 
-    def test_unified_provider_sync_capability_propagation_layout_decouple_and_one_click_publish(self):
+    def test_unified_provider_sync_capability_propagation_layout_decouple_and_publish_guard(self):
         # 1. Create provider without manual ID (auto-ID + auto-proxy)
         conn = self.app.author_post("/api/provider/change", {
             "kind": "connection",
@@ -240,27 +240,18 @@ class StudioV25IntegrationTests(unittest.TestCase):
         self.assertEqual(b1["lock"]["executionHash"], b2["lock"]["executionHash"])
         self.assertNotEqual(b1["lock"]["hash"], b2["lock"]["hash"])
 
-        # 8. One-click external publish (no forced prior probe or quota wizard!)
+        # M26 requires a matching successful preview before changing the live route.
         p = self.app.author_post("/api/plan", {"flow": saved2["id"], "rev": saved2["rev"]})
         self.assertTrue(p["external"])
-        self.assertTrue(p["canPublish"])
-        pub = self.app.author_post("/api/publish", {
-            "flow": saved2["id"], "rev": saved2["rev"], "epoch": p["epoch"], "approval": p["approval"],
-        })
-        self.assertEqual(pub["active"], "V2")
-
-        # 9. Safety valve pause blocks public /v1/renders immediately
-        prefs = self.app.author_post("/api/preferences", {
-            "confirmMode": "smart",
-            "safetyValve": {"dailyLimit": 25, "maxParallel": 2, "paused": True},
-        })
-        self.assertTrue(prefs["safetyValve"]["paused"])
+        self.assertFalse(p["canPublish"])
         with self.assertRaises(Fault) as err:
-            self.app.render("idem-paused-01", {"request": "测试熔断"})
-        self.assertEqual(err.exception.code, "budget")
+            self.app.author_post("/api/publish", {
+                "flow": saved2["id"], "rev": saved2["rev"], "epoch": p["epoch"], "approval": p["approval"],
+            })
+        self.assertEqual(err.exception.code, "probe")
 
-        # 10. Roll back to local V1 & verify public /v1/renders delivers PNG cleanly
-        self.app.author_post("/api/activate", {"release": "V1", "epoch": pub["epoch"]})
+        # V1 was never switched. Paused external runs + rollback are tested in test_m26_integration.
+        self.assertEqual(self.app.capabilities()["target"]["release"], "V1")
         code, job = self.app.render("idem-local-v1-01", {"request": "图书馆蓝色书签 2501"})
         self.assertEqual(code, 202)
         deadline = time.monotonic() + 20

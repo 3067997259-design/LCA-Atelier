@@ -261,7 +261,8 @@ class SemanticLibrary:
             "source", "externalMappings", "strictBranch",
         ]
         fields(params, allowed, label="语义实体")
-        with self.db.tx() as tx:
+        check("enabled" not in params or type(params["enabled"]) is bool, "启用状态须为布尔值")
+        with self.providers.send_lock, self.db.tx() as tx:
             eid = params.get("id")
             old = get_entity(self.db, tx, identifier(eid, "实体 ID"), optional=True) if eid else None
             if old is None:
@@ -345,7 +346,7 @@ class SemanticLibrary:
             "purpose", "variant", "status", "priority", "conditions", "source", "sourceRun", "notes",
         ]
         fields(params, allowed, label="资产绑定")
-        with self.db.tx() as tx:
+        with self.providers.send_lock, self.db.tx() as tx:
             bid = params.get("id")
             old = get_binding(self.db, tx, identifier(bid, "绑定 ID"), optional=True) if bid else None
             if old is None:
@@ -398,6 +399,9 @@ class SemanticLibrary:
                     "notes": text_value(params.get("notes", old.get("notes", "")), 512, "私有备注", empty=True, lines=True).strip(),
                 }
 
+            check(purpose == mat["purpose"] and purpose in {
+                "character": ("actor",), "place": ("wide", "close"), "object": ("object",), "style": ("style",)
+            }[ent["kind"]], "素材用途与绑定或实体类型不匹配。", "material_mismatch", 409)
             # When setting a binding as 'default', demote any other 'default' binding for the same
             # (entity_id, purpose, variant) to 'adopted' so default choice stays unambiguous.
             if status == "default":
@@ -529,7 +533,9 @@ def build_release_scope(
     Otherwise falls back to the exact entities/bindings used in trial_resolution (for local 1-click publish).
     """
     live = build_live_scope(db, tx)
-    approval = scope_approval or {}
+    approval = {} if scope_approval is None else scope_approval
+    fields(approval, ["entityIds", "bindingIds", "worlds", "branches"], [])
+    check(all(type(v) is list for v in approval.values()), "允许范围必须使用显式列表。")
     explicit_entities = approval.get("entityIds")
     explicit_bindings = approval.get("bindingIds")
     explicit_worlds = approval.get("worlds")
@@ -592,7 +598,8 @@ def build_release_scope(
             ckey = f"{conn['id']}:{mkey}"
             perm = live["consents"].get(ckey)
             check(
-                perm is not None and perm["sha256"] == mat["image"]["sha256"],
+                perm is not None and perm["sha256"] == mat["image"]["sha256"]
+                and perm["connectionRev"] == conn["rev"] and perm["purpose"] == b["purpose"],
                 f"参考图「{mat['label']} v{mat['version']}」未获得发往「{conn['name']}」的显式外发许可。",
                 "material_denied",
                 409,
@@ -602,13 +609,13 @@ def build_release_scope(
         materials[mkey] = mat
 
     if explicit_worlds is not None:
-        check(type(explicit_worlds) is list and len(explicit_worlds) <= 32, "世界范围无效")
+        check(1 <= len(explicit_worlds) <= 32, "世界范围不能为空且最多 32 个。")
         worlds = sorted({_ext_id_check(w, "世界 ID") for w in explicit_worlds})
     else:
         worlds = sorted({e["world_id"] for e in entities.values()} | ({default_world} if default_world else set()))
 
     if explicit_branches is not None:
-        check(type(explicit_branches) is list and len(explicit_branches) <= 32, "分支范围无效")
+        check(1 <= len(explicit_branches) <= 32, "分支范围不能为空且最多 32 个。")
         branches = ["*"] if explicit_branches == ["*"] else sorted({_ext_id_check(br, "分支 ID") for br in explicit_branches})
     else:
         branches = ["main"]
@@ -629,18 +636,39 @@ def build_release_scope(
 
 def check_live_revocations(db, tx, resolved: dict, external_connections: list[dict], *, archive=None) -> None:
     """Verify no resolved entity, binding, material file, or connection consent was revoked/disabled."""
+    # A new grant only applies to a fresh snapshot. Check signed intermediate
+    # revisions too, so cycling disabled -> enabled cannot resurrect an old one.
+    def history(key, rev, *, binding=False):
+        if binding:
+            rows = tx.execute("SELECT * FROM asset_bindings WHERE id=? AND rev>=? ORDER BY rev", (key, rev))
+            decode = _binding_row
+        else:
+            rows = tx.execute("SELECT * FROM semantic_entities WHERE id=? AND rev>=? ORDER BY rev", (key, rev))
+            decode = _entity_row
+        expected = rev
+        for raw in rows:
+            item = decode(db, raw)
+            check(item["rev"] == expected, "资产修订历史不连续，请重新核对。", "asset_unavailable", 409)
+            expected += 1
+            yield item
+        check(expected > rev, "缺少已批准的资产修订。", "asset_unavailable", 409)
+
+    described = {field.get("entity_id") for field in resolved.get("projectedFields", [])
+                 if field["source"].endswith(".publicDesc")}
     for ent_ref in resolved.get("resolvedEntities", []):
         eid = ent_ref.get("entity_id")
         if not eid:
             continue
-        cur = get_entity(db, tx, eid, optional=True)
-        check(cur is not None and cur["enabled"], f"实体「{ent_ref.get('name', eid)}」已停用，本次已停止。", "asset_unavailable", 409)
+        for cur in history(eid, ent_ref["entity_rev"]):
+            check(cur["enabled"], f"实体「{ent_ref.get('name', eid)}」曾停用，请重新核对。", "asset_unavailable", 409)
+            if eid in described:
+                check(cur.get("allowPublicDesc"), "实体描述的外发许可已撤销，请重新核对。", "material_denied", 409)
     for ref in resolved.get("selectedRefs", []):
         bid = ref.get("binding_id")
         if bid:
-            cur_b = get_binding(db, tx, bid, optional=True)
-            check(cur_b is not None and cur_b["status"] != "disabled",
-                  f"绑定「{bid}」已停用，本次已停止。", "asset_unavailable", 409)
+            for cur_b in history(bid, ref["binding_rev"], binding=True):
+                check(cur_b["status"] != "disabled",
+                      f"绑定「{bid}」曾停用，请重新核对。", "asset_unavailable", 409)
         mat = material(db, tx, ref["material_id"], ref["material_version"])
         check(mat["image"]["sha256"] == ref["sha256"], "素材摘要与批准清单不符。", "file_mismatch", 409)
         if archive is not None:
@@ -650,7 +678,10 @@ def check_live_revocations(db, tx, resolved: dict, external_connections: list[di
             pid = f"allow_{digest([conn['id'], ref['material_id'], ref['material_version']])[:36]}"
             perm = setting(db, tx, "permission", pid, optional=True)
             check(
-                perm is not None and perm["enabled"] and perm["sha256"] == ref["sha256"],
+                perm is not None and perm["enabled"] and perm["sha256"] == ref["sha256"]
+                and perm["connectionRev"] == conn["rev"] and perm["purpose"] == ref["purpose"]
+                and (conn["id"] != resolved["outboundManifest"]["connection"]
+                     or perm["rev"] == ref["permissionRev"]),
                 f"参考图「{ref.get('label', ref['material_id'])} v{ref['material_version']}」外发许可已撤销或失效。",
                 "material_denied",
                 409,
@@ -667,7 +698,7 @@ def _is_closeup_request(text: str) -> bool:
 
 
 def _match_entity_by_external(
-    entities: dict[str, dict], world_id: str, branch_id: str, kind: str, ext_id: str
+    entities: dict[str, dict], world_id: str, branch_id: str, kind: str, ext_id: str, *, strict=False
 ) -> tuple[dict | None, str]:
     """Match an explicit external ID strictly within (world_id, kind).
 
@@ -677,7 +708,7 @@ def _match_entity_by_external(
     branch_hits = []
     default_hits = []
     for ent in entities.values():
-        if ent["world_id"] != world_id or ent["kind"] != kind:
+        if ent["world_id"] != world_id or ent["kind"] != kind or not ent["enabled"]:
             continue
         for m in ent.get("externalMappings", []):
             if m["externalId"] != ext_id:
@@ -691,7 +722,7 @@ def _match_entity_by_external(
         return ent, "branch_mapping"
     if default_hits:
         ent = sorted(default_hits, key=lambda e: e["id"])[0]
-        if ent.get("strictBranch") and branch_id:
+        if (strict or ent.get("strictBranch")) and branch_id:
             return None, "unregistered_branch"
         return ent, "world_mapping"
     return None, "unregistered_external_id"
@@ -747,7 +778,7 @@ def _detect_text_observer(text: str, entities: dict[str, dict], world_id: str) -
         if m:
             who = m.group(1).strip()
             for ent in entities.values():
-                if ent["world_id"] == world_id and ent["kind"] == "character":
+                if ent["world_id"] == world_id and ent["kind"] == "character" and ent["enabled"]:
                     terms = {ent["name"].casefold(), *(a.casefold() for a in ent.get("aliases", []))}
                     if who.casefold() in terms:
                         return ent["id"]
@@ -805,13 +836,11 @@ def resolve_scene(
         scene_time = sc.get("time", "")
     else:
         ctx = body.get("context") or {}
-        world_id = id_cfg.get("worldId") or ctx.get("world_id") or (
-            scope.get("allowedWorlds", [""])[0] if scope.get("allowedWorlds") else "demo"
-        )
-        branch_id = ctx.get("branch_id", "main")
-        observer_ext = ctx.get("observer") or None
+        world_id = id_cfg.get("worldId") or ctx.get("world_id") or id_cfg.get("defaultWorld") or "demo"
+        branch_id = ctx.get("branch_id") or "main"
+        observer_ext = str(ctx["observer"]) if ctx.get("observer") else None
         perspective = "first_person" if observer_ext else "third_person"
-        place_ext = ctx.get("place") or None
+        place_ext = str(ctx["place"]) if ctx.get("place") else None
         scene_time = str(ctx.get("time", "")) if ctx.get("time") else ""
         chars = []
         if ctx.get("subject"):
@@ -832,28 +861,27 @@ def resolve_scene(
     notes: list[str] = []
 
     if scope.get("kind") == "release":
-        if allowed_worlds and world_id not in allowed_worlds:
+        if world_id not in allowed_worlds:
             blocking = {"code": "asset_unavailable", "error": f"世界 {world_id} 不在当前发布允许范围内。"}
         elif allowed_branches != ["*"] and branch_id not in allowed_branches:
             blocking = {"code": "asset_unavailable", "error": f"分支 {branch_id} 不在当前发布允许范围内。"}
 
+    strict = id_cfg.get("strictBranch", False)
+    aliases_enabled = not is_structured and id_cfg.get("allowAliases", True) and not strict
+    alias_entities = {key: entity for key, entity in entities.items() if not entity.get("strictBranch")}
     pin_map: dict[str, str] = {}
     if draft_mode and id_cfg.get("pinMap"):
-        try:
-            raw_pm = parse(id_cfg["pinMap"]) if isinstance(id_cfg["pinMap"], str) else id_cfg["pinMap"]
-            if isinstance(raw_pm, dict):
-                pin_map = {str(k): str(v) for k, v in raw_pm.items()}
-        except Fault:
-            pass
+        raw_pm = parse(id_cfg["pinMap"]) if isinstance(id_cfg["pinMap"], str) else id_cfg["pinMap"]
+        check(type(raw_pm) is dict and all(type(v) is str and v for v in raw_pm.values()),
+              "别名消歧须为别名到实体 ID 的 JSON 对象。", "pin_invalid")
+        pin_map = raw_pm
 
     manual_pins: dict[str, str] = {}
     if draft_mode and ret_cfg.get("manualPins"):
-        try:
-            raw_mp = parse(ret_cfg["manualPins"]) if isinstance(ret_cfg["manualPins"], str) else ret_cfg["manualPins"]
-            if isinstance(raw_mp, dict):
-                manual_pins = {str(k): str(v) for k, v in raw_mp.items()}
-        except Fault:
-            pass
+        raw_mp = parse(ret_cfg["manualPins"]) if isinstance(ret_cfg["manualPins"], str) else ret_cfg["manualPins"]
+        check(type(raw_mp) is dict and all(type(v) is str and v for v in raw_mp.values()),
+              "手动固定须为槽位到绑定 ID 或 ID@修订号的 JSON 对象。", "pin_invalid")
+        manual_pins = raw_mp
 
     observer_entity_id: str | None = None
     observer_name: str = ""
@@ -863,10 +891,11 @@ def resolve_scene(
     # --- Step 1: Identity Resolution ---
     if is_structured or chars or place_ext or observer_ext:
         if perspective == "first_person" and observer_ext:
-            obs_ent, via = _match_entity_by_external(entities, world_id, branch_id, "character", observer_ext)
-            if obs_ent is None and not is_structured:
+            obs_ent, via = _match_entity_by_external(entities, world_id, branch_id, "character", observer_ext, strict=strict)
+            if obs_ent is None and aliases_enabled and via != "unregistered_branch":
                 # Plain context may use display name or alias within the same world
-                m_obs, _ = _match_text_aliases(entities, world_id, "character", observer_ext, pin_map)
+                m_obs, amb = _match_text_aliases(alias_entities, world_id, "character", observer_ext, pin_map)
+                ambiguities.extend(amb)
                 if m_obs:
                     obs_ent, via = m_obs[0]["entity"], m_obs[0]["via"]
             if obs_ent is not None:
@@ -883,7 +912,7 @@ def resolve_scene(
                 })
                 notes.append(f"{obs_ent['name']}为第一人称观察者（不入镜，不发人物参考）")
             else:
-                observer_name = observer_ext
+                observer_name = "观察者"
                 notes.append(f"观察者 {observer_ext} 仅作视角参考")
 
         for idx, ch in enumerate(chars):
@@ -896,9 +925,9 @@ def resolve_scene(
                     "detail": "第一人称观察者不入镜" if cid == observer_ext else "角色标记为不可见 (visible=false)",
                 })
                 continue
-            ent, via = _match_entity_by_external(entities, world_id, branch_id, "character", cid)
-            if ent is None and not is_structured:
-                m_c, amb = _match_text_aliases(entities, world_id, "character", cid, pin_map)
+            ent, via = _match_entity_by_external(entities, world_id, branch_id, "character", cid, strict=strict)
+            if ent is None and aliases_enabled and via != "unregistered_branch":
+                m_c, amb = _match_text_aliases(alias_entities, world_id, "character", cid, pin_map)
                 ambiguities.extend(amb)
                 if m_c:
                     ent, via = m_c[0]["entity"], m_c[0]["via"]
@@ -910,6 +939,9 @@ def resolve_scene(
                                 "reason": reason, "detail": msg, "policy": ret_cfg.get("missingActor", "stop")})
                 if ret_cfg.get("missingActor", "stop") == "stop" and blocking is None:
                     blocking = {"code": "asset_unavailable", "error": msg}
+                continue
+            if ent["id"] == observer_entity_id or any(slot["entity_id"] == ent["id"] for slot in visible_char_slots):
+                blocking = blocking or {"code": "ambiguous_identity", "error": "不同人物槽位指向了同一实体，请核对身份映射。"}
                 continue
             if not ent["enabled"]:
                 msg = f"角色「{ent['name']}」已停用"
@@ -934,9 +966,9 @@ def resolve_scene(
                                    "reason": "私有备注永不外发"})
 
         if place_ext:
-            p_ent, p_via = _match_entity_by_external(entities, world_id, branch_id, "place", place_ext)
-            if p_ent is None and not is_structured:
-                m_p, amb = _match_text_aliases(entities, world_id, "place", place_ext, pin_map)
+            p_ent, p_via = _match_entity_by_external(entities, world_id, branch_id, "place", place_ext, strict=strict)
+            if p_ent is None and aliases_enabled and p_via != "unregistered_branch":
+                m_p, amb = _match_text_aliases(alias_entities, world_id, "place", place_ext, pin_map)
                 ambiguities.extend(amb)
                 if m_p:
                     p_ent, p_via = m_p[0]["entity"], m_p[0]["via"]
@@ -963,9 +995,9 @@ def resolve_scene(
                 if p_ent.get("privateNotes"):
                     local_only.append({"kind": "privateNotes", "entity_id": p_ent["id"], "name": p_ent["name"],
                                        "reason": "私有备注永不外发"})
-    elif id_cfg.get("allowAliases", True):
+    elif aliases_enabled:
         # Plain text mode: deterministic alias matching within world_id
-        obs_id = _detect_text_observer(request_text, entities, world_id)
+        obs_id = _detect_text_observer(request_text, alias_entities, world_id)
         if obs_id and obs_id in entities:
             perspective = "first_person"
             observer_entity_id = obs_id
@@ -979,7 +1011,7 @@ def resolve_scene(
                                "reason": "第一人称观察者不入镜"})
             notes.append(f"{observer_name}为第一人称观察者（不入镜）")
 
-        char_hits, char_amb = _match_text_aliases(entities, world_id, "character", request_text, pin_map)
+        char_hits, char_amb = _match_text_aliases(alias_entities, world_id, "character", request_text, pin_map)
         ambiguities.extend(char_amb)
         for idx, hit in enumerate(char_hits):
             e = hit["entity"]
@@ -995,7 +1027,7 @@ def resolve_scene(
             visible_char_slots.append(slot_info)
             resolved_entities.append({k: v for k, v in slot_info.items() if k != "entity"})
 
-        place_hits, place_amb = _match_text_aliases(entities, world_id, "place", request_text, pin_map)
+        place_hits, place_amb = _match_text_aliases(alias_entities, world_id, "place", request_text, pin_map)
         ambiguities.extend(place_amb)
         if place_hits:
             p = place_hits[0]["entity"]
@@ -1011,7 +1043,7 @@ def resolve_scene(
     obj_ids = [x.strip() for x in str(id_cfg.get("objectSlots", "")).split(",") if x.strip()]
     for oid in obj_ids:
         ent = entities.get(oid)
-        if ent and ent["kind"] == "object" and ent["enabled"]:
+        if ent and ent["kind"] == "object" and ent["enabled"] and ent["world_id"] == world_id:
             slot = {"slot": f"object:{oid}", "role": "object", "visible": True,
                     "entity_id": ent["id"], "entity_rev": ent["rev"], "name": ent["name"],
                     "via": "author_fixed_slot", "entity": ent}
@@ -1023,7 +1055,7 @@ def resolve_scene(
     style_id = str(id_cfg.get("styleSlot", "")).strip()
     if style_id:
         ent = entities.get(style_id)
-        if ent and ent["kind"] == "style" and ent["enabled"]:
+        if ent and ent["kind"] == "style" and ent["enabled"] and ent["world_id"] == world_id:
             slot = {"slot": f"style:{style_id}", "role": "style", "visible": True,
                     "entity_id": ent["id"], "entity_rev": ent["rev"], "name": ent["name"],
                     "via": "author_fixed_slot", "entity": ent}
@@ -1050,12 +1082,7 @@ def resolve_scene(
         rejected_local: list[dict] = []
         # Draft manual pin check
         pin_spec = manual_pins.get(slot_key) if draft_mode else None
-        if pin_spec:
-            pin_id = pin_spec.split("@", 1)[0]
-            b = bindings.get(pin_id)
-            if b and b["entity_id"] == entity["id"] and b["status"] != "disabled":
-                return b, rejected_local, f"author_pin:{pin_spec}"
-            rejected_local.append({"binding_id": pin_id, "reason": "pin_invalid", "detail": "手动固定绑定不可用"})
+        pin_id, _, pin_rev = (pin_spec or "").partition("@")
 
         cands = []
         for b in sorted(bindings.values(), key=lambda x: x["id"]):
@@ -1073,7 +1100,7 @@ def resolve_scene(
                                            "reason": "variant_mismatch",
                                            "detail": f"服装/变体不匹配（需要 {wanted_variant}，该项为 {b['variant'] or '未标注'}）"})
                     continue
-            if b["status"] == "candidate" and not allow_candidate_pin:
+            if b["status"] == "candidate" and not (allow_candidate_pin or b["id"] == pin_id):
                 rejected_local.append({"binding_id": b["id"], "material": f"{b['material_id']}@{b['material_version']}",
                                        "reason": "unadopted_candidate", "detail": "仅为候选图，尚未由作者采用或设为默认"})
                 continue
@@ -1089,6 +1116,14 @@ def resolve_scene(
                 continue
             cands.append(b)
 
+        if pin_spec:
+            chosen = next((b for b in cands if b["id"] == pin_id
+                           and ("@" not in pin_spec or str(b["rev"]) == pin_rev)), None)
+            if chosen:
+                return chosen, rejected_local, f"author_pin:{pin_spec}"
+            if wanted_purpose == "close" and bindings.get(pin_id, {}).get("purpose") == "wide":
+                return None, rejected_local, "no_matching_binding"
+            fail("固定的参考图版本、用途、服装或适用条件不匹配，请重新选择。", "pin_invalid", 409)
         if not cands:
             return None, rejected_local, "no_matching_binding"
 
@@ -1128,6 +1163,7 @@ def resolve_scene(
                 blocking = {"code": "asset_unavailable", "error": msg}
             return
         msha = mat["image"]["sha256"]
+        check(mat["purpose"] == b["purpose"], "绑定用途与对应素材版本不一致。", "asset_unavailable", 409)
         if msha != b["materialSha256"]:
             msg = f"素材 {mkey} 内容指纹损坏或已篡改"
             missing.append({"slot": slot["slot"], "binding_id": b["id"], "reason": "file_mismatch", "detail": msg})
@@ -1321,7 +1357,7 @@ def resolve_scene(
             if ent.get("allowPublicDesc") and ent.get("publicDesc"):
                 line = f"{ent['name']}：{ent['publicDesc']}"
                 proj_lines.append(line)
-                projected_fields.append({"source": f"{slot['slot']}.publicDesc", "text": line})
+                projected_fields.append({"source": f"{slot['slot']}.publicDesc", "entity_id": ent["id"], "text": line})
             elif ent.get("publicDesc") and not ent.get("allowPublicDesc"):
                 local_only.append({"kind": "publicDesc_blocked", "entity_id": ent["id"], "name": ent["name"],
                                    "reason": "未开启描述外发开关，描述文字仅留在本机"})
@@ -1410,6 +1446,7 @@ def extract_semantic_config(graph: dict) -> dict:
             cfg["retrieve"] = dict(n["data"], _node=n["id"])
         elif t == PREFIX + "AssetCompose":
             cfg["compose"] = dict(n["data"], _node=n["id"])
+    cfg["identity"]["defaultWorld"] = cfg["scene"].get("defaultWorld") or "demo"
     return cfg
 
 

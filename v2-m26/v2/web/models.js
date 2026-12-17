@@ -607,6 +607,8 @@ export function projection(p) {
     ${p.images ? `<span class="tag">${p.images} 张图像</span>` : ''}</div>
     ${(p.actions || []).map((a, i) => `<article class="out-request">
       <div class="inline"><strong>${i + 1}. ${esc(a.model)}</strong><small>${esc(a.connectionName)}</small></div>
+      ${a.kind === 'judge' ? a.seats.map((seat, j) =>
+        `<p>评委 ${j + 1} · ${esc(seat.connectionName)} · ${esc(seat.model)} · ${esc(seat.target)}</p>`).join('') : ''}
       ${a.images ? `<small class="cfg-sub">${esc(paramLine(a.protocol, a))}</small>` : ''}
       ${contract.outbound(a)}
       <h4>发送提示词</h4>

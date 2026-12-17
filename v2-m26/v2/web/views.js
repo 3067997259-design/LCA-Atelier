@@ -107,6 +107,17 @@ export function planPanel(p, doPublish, specs, candidate = '', trialText = '', c
   }).join('');
 
   if (p.external && doPublish) {
+    const minimum = Math.max(1, p.outbound.count);
+    const grant = p.canPublish ? `
+      <div class="section-title">此版本的公开调用授权</div>
+      <div class="inline" style="flex-wrap:wrap">
+        <label class="field">外发总次数<input required type="number" name="grantCap" min="${minimum}" max="100000" value="${minimum}"></label>
+        <label class="field">并发上限<input required type="number" name="grantParallel" min="1" max="4" value="1"></label>
+        <label class="field">有效小时数<input required type="number" name="grantHours" min="1" max="8760" value="1"></label>
+      </div>
+      <p class="small">发布后新单可自动外发，改写、生图和每席评审分别计次。仅限制调用次数，实际费用未知。仍受每日安全阀限制。</p>
+      ${p.outbound.variableOutput ? '<p class="small">Google 生图实际输出数量不确定，异常结果需核对。</p>' : ''}`
+      : `<p class="small">${esc(p.uncovered.join(' '))}</p>`;
     return `<div class="route-line">
         <span class="tag green">${icon('check', 11)}线上 ${esc(p.active)}</span>
         ${icon('arrow', 15)}
@@ -120,7 +131,7 @@ export function planPanel(p, doPublish, specs, candidate = '', trialText = '', c
       ${p.outbound ? models.projection(p.outbound) : ''}
       <div class="section-title">相对线上版本变化</div>
       ${fieldsHtml}${delta(p.change)}
-      <p class="small" style="margin-top:10px">发布后，外部 API 新单将按此工作流运行，并受「用量与安全阀」保护。</p>`;
+      ${grant}`;
   }
 
   const toggle = candidate ? button('probe', 'refresh', p.probeRun ? '改回内置示例' : '用刚才试跑的提示词', 'soft mini',

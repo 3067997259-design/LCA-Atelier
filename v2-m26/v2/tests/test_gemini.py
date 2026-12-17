@@ -88,7 +88,8 @@ class Offline(unittest.TestCase):
         self.assertEqual(t.target(HOST + "/v1", "image", "models/a/b"), HOST + "/v1/images/generations")
 
     def test_invalid_base_or_model(self):
-        for weird in (BASE + "/models", HOST + "/v1", HOST + "/v1/v1beta", BASE + "/v1beta", BASE + "/openai",
+        self.assertEqual(t.normalize_base(HOST + "/v1", protocol=g.PROTOCOL), HOST + "/v1")
+        for weird in (BASE + "/models", HOST + "/v1/v1beta", BASE + "/v1beta", BASE + "/openai",
                       BASE + "/models/x:generateContent", "https://127.0.0.1:9876/v1beta", BASE + "#", BASE + "?key=123",
                       "https://a.example/" + self.labkey + "/v1beta", "https://a.example/%2e/v1beta", "http://a.example"):
             with self.assertRaises(t.TransportError):
@@ -138,22 +139,22 @@ class Offline(unittest.TestCase):
         self.assertEqual(fields["contents"][0]["parts"], [{"text": INPUT}, {"text": "参考图 1（人物）"}, inline(a),
                                                           {"text": "参考图 2（场景全景）"}, inline(b)])
         for images, purposes in (((b,), ()), ((a, b), ("actor",)), ((a,), ("private/path",)),
-                                 ((a,) * 5, ("actor",) * 5), ((a,), ([],)), (("a.png",), ("actor",)),
+                                 ((a,) * 9, ("actor",) * 9), ((a,), ([],)), (("a.png",), ("actor",)),
                                  ((image(fmt="JPEG"),), ("actor",)), ((a[:-2],), ("actor",))):
             with self.assertRaises(t.TransportError):
                 prepared(images, purposes)
 
     def test_body_bounds(self):
-        for size in (0, -1, True, 15_000_000, wire.MAX_IMAGE + 1, 10**12):
+        for size in (0, -1, True, 24_000_000, wire.MAX_IMAGE + 1, 10**12):
             with self.assertRaises(t.TransportError):
                 g.request_bytes(INPUT, kind="edit", lengths=(size,), purposes=("actor",))
         with self.assertRaises(t.TransportError):
-            g.request_bytes(INPUT, kind="edit", lengths=(9_000_000, 6_000_000), purposes=("actor", "style"))
-        self.assertLess(g.request_bytes(INPUT, kind="edit", lengths=(14_999_000,), purposes=("actor",)),
+            g.request_bytes(INPUT, kind="edit", lengths=(15_000_000, 9_000_000), purposes=("actor", "style"))
+        self.assertLess(g.request_bytes(INPUT, kind="edit", lengths=(23_999_000,), purposes=("actor",)),
                         g.MAX_REQUEST_BYTES)
         self.assertEqual(g.request_bytes("🟦" * 32000) - g.request_bytes("a" * 32000), 3 * 32000)
-        for bad in (dict(size="auto"), dict(quality="high"), dict(system=SYSTEM), dict(aspect_ratio="2:1"),
-                    dict(image_size="4K"), dict(image_size="2K", aspect_ratio="21:9"), dict(refs=[image()])):
+        for bad in (dict(size="auto"), dict(quality="high"), dict(system=SYSTEM), dict(aspect_ratio="0:1"),
+                    dict(image_size="4/K"), dict(image_size="2K", aspect_ratio="21/9"), dict(refs=[image()])):
             with self.assertRaises(t.TransportError):
                 t.prepare(HOST, "image", MODEL, INPUT, protocol=g.PROTOCOL, **bad)
         with self.assertRaises(t.TransportError):
@@ -175,7 +176,7 @@ class Offline(unittest.TestCase):
         with self.assertRaises(t.TransportError):
             t.list_models(BASE, self.fake, ca=Path("demo.pem"))
         for options in (dict(pages=0), dict(pages=4), dict(pages=True), dict(timeout=601), dict(timeout=0),
-                        dict(protocol=t.OPENAI), dict(timeout=float("nan"))):
+                        dict(protocol="invalid"), dict(timeout=float("nan"))):
             with self.assertRaises(t.TransportError):
                 t.list_models(BASE, self.fake, **options)
 
@@ -203,9 +204,11 @@ class Offline(unittest.TestCase):
                             (896, 1152, "4:5"), (1536, 672, "21:9")):
             g.decode_body(output(inline(image(w, h))), "image", self.fake, aspect_ratio=ratio, image_size="1K")
         raw = output(inline(image()))
-        for ratio, size in (("1:1", ""), ("3:2", "2K"), ("", "1K")):
-            with self.assertRaises(t.TransportError):
-                g.decode_body(raw, "image", self.fake, aspect_ratio=ratio, image_size=size)
+        # M25 returns the real dimensions and annotates ratio drift. Delivery has a separate 3200px cap.
+        self.assertIn("dimensionNote", g.decode_body(raw, "image", self.fake, aspect_ratio="1:1"))
+        for ratio, size in (("3:2", "2K"), ("", "1K")):
+            self.assertEqual(g.decode_body(raw, "image", self.fake, aspect_ratio=ratio, image_size=size)["image"].size,
+                             (36, 24))
 
     def test_protocol_refusals(self):
         p = inline(image())
@@ -215,7 +218,7 @@ class Offline(unittest.TestCase):
                output(p, finish="MAX_TOKENS"), output(p, finish=None), output(dict(functionCall={})),
                output(inline(image()[:-1])), output(inline(b"html")), output(inline(image(), "image/jpeg")),
                output(dict(inlineData=dict(data="A==="))), output(dict(inlineData=[])),
-               output(dict(inlineData=dict(data="!!!!", mimeType="image/png"))), output(inline(image(3201, 1))),
+               output(dict(inlineData=dict(data="!!!!", mimeType="image/png"))), output(inline(image(4353, 1))),
                dump(dict(candidates=[candidate(p), candidate(p)])), dump(dict(promptFeedback=dict(blockReason="SAFETY"))),
                dump(dict(candidates=[])), dump(dict(error=dict(message=self.fake))), b'{"x":1,"x":2}',
                b'{"x":NaN}', b"\xff", b"[" + b"1," * 65537 + b"0]")
@@ -255,13 +258,19 @@ class Offline(unittest.TestCase):
         self.assertEqual(rows, [dict(item, modelId=MODEL)])
         self.assertEqual(token, "A/+=")
         self.assertEqual(g.decode_page(b"{}", self.fake), ([], ""))
-        bad = [dict(models=malformed) for malformed in (True, {}, [None], [{}], [item]*101)]
+        bad = [dict(models=malformed) for malformed in (True, {}, [item]*101)]
         bad += [dict(data=[]), dict(content="not a models response")]
         bad += [dict(nextPageToken=v) for v in ("https://bad.example", "?x=1", self.fake, "q"*2049, [])]
-        bad += [dict(models=[dict(item, **changes)]) for changes in (
+        # A mixed gateway directory may contain unrelated entries. Skip bad rows and strip bad fields.
+        self.assertEqual(g.decode_page(dump(dict(models=[None, {}, item])), self.fake)[0], [dict(item, modelId=MODEL)])
+        for changes in (
             dict(name="models/x/y"), dict(name=MODEL), dict(displayName=self.fake), dict(version=2),
             dict(inputTokenLimit=-1), dict(outputTokenLimit=True), dict(supportedGenerationMethods="generateContent"),
-            dict(supportedGenerationMethods=["<a>"]), dict(supportedGenerationMethods=[self.fake]))]
+            dict(supportedGenerationMethods=["<a>"]), dict(supportedGenerationMethods=[self.fake])):
+            rows, _ = g.decode_page(dump(dict(models=[dict(item, **changes)])), self.fake)
+            self.assertNotIn(self.fake, repr(rows))
+            for field, invalid in changes.items():
+                self.assertTrue(all(row.get(field) != invalid for row in rows))
         for payload in bad:
             with self.assertRaises(t.TransportError) as err:
                 g.decode_page(dump(payload), self.fake)

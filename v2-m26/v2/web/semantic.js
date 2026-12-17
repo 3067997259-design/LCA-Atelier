@@ -305,7 +305,7 @@ async function bindingEditor(ui, entityId, existing = null) {
 
 export async function openSceneEditor(ui) {
   const {s, request, modal, toast} = ui;
-  const initial = s.sceneBody || structuredClone(SAMPLE_SCENES.aisle);
+  const initial = s.sceneBody ? {...s.sceneBody, request: s.request} : structuredClone(SAMPLE_SCENES.aisle);
   const html = `
     <div class="inline" style="margin-bottom:8px">
       <small>快捷填入测试场景：</small>
@@ -322,6 +322,7 @@ export async function openSceneEditor(ui) {
     const obj = JSON.parse($('sceneJsonInput').value);
     const res = await request('/api/semantic/resolve', {body: obj, flow: s.flow?.id});
     s.sceneBody = obj;
+    s.context = {};
     s.request = obj.request || s.request;
     s.lastResolution = res;
     toast('场景已载入画布，点击「运行」即可按此场景试跑');
@@ -421,13 +422,15 @@ export async function openBlindLab(ui, activeReviewId = null, seat = 'seat_a') {
   const {request, modal, toast} = ui;
   const [{reviews}, {runs}, {experiments}] = await Promise.all([
     request('/api/blind'),
-    request('/api/runs'),
-    request('/api/experiments'),
+    activeReviewId ? {runs: []} : request('/api/runs'),
+    activeReviewId ? {experiments: []} : request('/api/experiments'),
   ]);
   const delivered = (runs || []).filter(r => r.state === 'delivered');
 
   let detailHtml = '';
   if (activeReviewId) {
+    const seats = reviews.find(r => r.id === activeReviewId)?.seats;
+    if (seats && !seats.includes(seat)) seat = seats[0];
     const rev = await request(`/api/blind/${activeReviewId}` + (seat ? `/seat/${seat}` : ''));
     const canVote = !rev.unblinded && !(rev.votedSeats || []).includes(seat);
     detailHtml = `<div class="sem-card" style="margin-top:10px">
@@ -435,7 +438,7 @@ export async function openBlindLab(ui, activeReviewId = null, seat = 'seat_a') {
         <strong>${esc(rev.question)}</strong>
         <div class="inline">
           ${rev.seats.map(st => `<button type="button" class="mini ${st === seat ? 'soft' : 'plain'}" data-blind-seat="${esc(st)}" data-rid="${rev.id}">${esc(st)}${(rev.votedSeats || []).includes(st) ? ' ✓' : ''}</button>`).join('')}
-          ${!rev.unblinded && (rev.votedSeats || []).length >= 1 ? btn('blind-unblind', '揭盲查看来源', 'accent mini', `data-id="${rev.id}"`) : ''}
+          ${!rev.unblinded && rev.seats.every(st => (rev.votedSeats || []).includes(st)) ? btn('blind-unblind', '揭盲查看来源', 'accent mini', `data-id="${rev.id}"`) : ''}
         </div>
       </div>
       <p class="small">${esc(rev.note || '')}</p>
@@ -449,28 +452,30 @@ export async function openBlindLab(ui, activeReviewId = null, seat = 'seat_a') {
           </div>` : '<small class="subtle">未揭盲：已剥离模型、路线与元数据</small>'}
           ${canVote ? `<div style="margin-top:8px">${rev.rubric.map(d => `
             <label class="field"><span>${esc(d)} (0–100)</span>
-              <input type="number" min="0" max="100" value="80" data-score-alias="${esc(it.alias)}" data-score-dim="${esc(d)}"></label>
-          `).join('')}</div>` : ''}
+              <input type="number" min="0" max="100" required data-score-alias="${esc(it.alias)}" data-score-dim="${esc(d)}"></label>
+          `).join('')}<input data-reason="${esc(it.alias)}" maxlength="300" placeholder="采用或落选理由" required></div>` : ''}
         </div>`).join('')}
       </div>
       ${canVote ? `<div class="inline" style="margin-top:10px">
         <select id="blindDecision" style="width:auto">
+          <option value="" selected disabled>请选择评审结论</option>
           ${rev.items.map(it => `<option value="${esc(it.alias)}">采用候选 ${esc(it.alias)}</option>`).join('')}
           <option value="reject_all">全部拒绝（不交付）</option>
         </select>
         <input id="blindComment" placeholder="简短评审理由" style="flex:1">
         <button type="button" class="accent" id="blindVoteBtn">以 ${esc(seat)} 提交盲评</button>
       </div>` : ''}
-      ${rev.unblinded && rev.summary ? `<pre>${esc(JSON.stringify(rev.summary, null, 2))}</pre>` : ''}
+      ${rev.unblinded && rev.summary ? `<pre>${esc(JSON.stringify({summary: rev.summary, ballots: rev.ballots}, null, 2))}</pre>` : ''}
     </div>`;
   }
 
   const html = `
     <div class="inline" style="justify-content:space-between;margin-bottom:8px">
       <h3>E1 既有图盲评（先投票后揭盲 · 0 新增绘制）</h3>
-      <span class="tag">${reviews.length} 个盲评 · ${experiments.length} 个实验</span>
+      ${activeReviewId ? btn('blind-lab', '返回盲评列表', 'plain mini') :
+        `<span class="tag">${reviews.length} 个盲评 · ${experiments.length} 个实验</span>`}
     </div>
-    ${delivered.length >= 2 ? `<div class="sem-card">
+    ${activeReviewId ? '' : delivered.length >= 2 ? `<div class="sem-card">
       <div class="inline"><strong>新建盲评对照组</strong><small>从已有已交付结果任选 2–3 笔</small></div>
       <input id="blindQuestion" value="哪一帧更贴合当前镜头与角色设定？" style="margin:6px 0">
       <div class="inline" style="flex-wrap:wrap">${delivered.slice(0, 8).map((r, i) => `
@@ -508,19 +513,28 @@ export async function openBlindLab(ui, activeReviewId = null, seat = 'seat_a') {
   const vbtn = $('blindVoteBtn');
   if (vbtn) {
     vbtn.onclick = async () => {
+      if (!m.querySelector('form').reportValidity()) return;
+      if (!$('blindDecision').value) return toast('请选择采用候选或全部拒绝', true);
+      const reasons = Object.fromEntries([...m.querySelectorAll('[data-reason]')].map(inp =>
+        [inp.dataset.reason, inp.value.trim()]));
+      if (Object.values(reasons).some(v => !v)) return toast('请填写每张候选图的评审理由', true);
       const scores = {};
       m.querySelectorAll('[data-score-alias]').forEach(inp => {
         const al = inp.dataset.scoreAlias, dim = inp.dataset.scoreDim;
         scores[al] = scores[al] || {};
         scores[al][dim] = Number(inp.value);
       });
-      await request('/api/blind/vote', {
-        review_id: activeReviewId, seat, scores,
-        decision: $('blindDecision').value,
-        comment: $('blindComment').value.trim(),
-      });
-      toast(`席位 ${seat} 投票已保存`);
-      await openBlindLab(ui, activeReviewId, seat);
+      vbtn.disabled = true;
+      try {
+        await request('/api/blind/vote', {
+          review_id: activeReviewId, seat, scores, reasons,
+          decision: $('blindDecision').value,
+          comment: $('blindComment').value.trim(),
+        });
+        toast(`席位 ${seat} 投票已保存`);
+        await openBlindLab(ui, activeReviewId, seat);
+      } catch (err) { toast(err.message, true); }
+      finally { vbtn.disabled = false; }
     };
   }
 }

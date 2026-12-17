@@ -98,6 +98,8 @@ def normalize_base(url, *, ca=None, protocol=OPENAI):
         authority = name + (f":{port}" if port and port != 443 else "")
     path = parts.path.removesuffix("/") or ("/v1beta" if protocol == GEMINI else "/v1")
     if (not _PREFIX.fullmatch(path) or any(x in (".", "..") for x in path.split("/"))
+            or path.lower().endswith(("/models", "/v1/v1beta", "/v1beta/v1"))
+            or (protocol == GEMINI and path.lower().endswith("/v1beta/openai"))
             or path.lower().endswith(tuple("/" + suffix for k, suffix in ROUTES.items() if k != "catalog"))
             or path.lower().endswith("/v1/v1") or path.lower().endswith("/v1beta/v1beta")):
         _bad_target()

@@ -6,6 +6,7 @@ from __future__ import annotations
 from io import BytesIO
 import random
 import statistics
+import threading
 from typing import Any
 
 from PIL import Image
@@ -85,15 +86,18 @@ class ExperimentLab:
         fields(params, ["question", "runs", "seats", "rubric", "seed"], ["question", "runs"])
         question = text_value(params["question"], 400, "评审问题", lines=True).strip()
         run_ids = params["runs"]
-        check(type(run_ids) is list and 2 <= len(run_ids) <= 3 and len(set(run_ids)) == len(run_ids),
+        check(type(run_ids) is list and 2 <= len(run_ids) <= 3 and all(type(x) is str for x in run_ids)
+              and len(set(run_ids)) == len(run_ids),
               "盲评需选择 2–3 笔不重复的已交付运行。")
         seats = params.get("seats") or ["seat_a", "seat_b"]
-        check(type(seats) is list and 1 <= len(seats) <= 4 and len(set(seats)) == len(seats),
+        check(type(seats) is list and 1 <= len(seats) <= 4 and all(type(x) is str for x in seats)
+              and len(set(seats)) == len(seats),
               "评审席位需 1–4 个不重复标识。")
         seats = [identifier(s, "评审席位") for s in seats]
         rubric = params.get("rubric") or ["身份一致", "镜头构图", "氛围表现"]
         check(type(rubric) is list and 1 <= len(rubric) <= 6, "评分维度需 1–6 项。")
         rubric = [text_value(x, 32, "评分维度").strip() for x in rubric]
+        check(len(set(rubric)) == len(rubric), "评分维度不能重复。")
         seed = bounded(params.get("seed", int(uid()[:6], 16) % 100000), 0, 2_147_483_647, "盲评种子")
 
         entries = []
@@ -192,12 +196,9 @@ class ExperimentLab:
                 })
             public_items.append(entry)
 
-        if unblinded:
-            visible_ballots = ballots
-        elif seat is not None:
-            visible_ballots = [b for b in ballots if b["seat"] == seat]
-        else:
-            visible_ballots = [{"seat": b["seat"], "voted": True, "created": b["created"]} for b in ballots]
+        # Seat selection is a view, not authentication. Switching back to a voted
+        # seat must not expose that ballot to a reviewer sharing the device.
+        visible_ballots = ballots if unblinded else []
 
         summary = None
         if unblinded:
@@ -267,11 +268,14 @@ class ExperimentLab:
             ranking = params.get("ranking") or sorted(
                 aliases, key=lambda a: -sum(clean_scores[a].values())
             )
-            check(type(ranking) is list and set(ranking) == set(aliases) and len(ranking) == len(aliases),
+            check(type(ranking) is list and all(type(x) is str for x in ranking)
+                  and set(ranking) == set(aliases) and len(ranking) == len(aliases),
                   "排序须包含全部候选代号")
-            reasons = params.get("reasons") or {}
-            check(type(reasons) is dict, "理由须为对象")
-            clean_reasons = {str(k): text_value(v, 300, "理由", empty=True, lines=True) for k, v in reasons.items() if k in (*aliases, "overall")}
+            reasons = params.get("reasons")
+            check(type(reasons) is dict and set(aliases) <= set(reasons) <= {*aliases, "overall"},
+                  "请为每张候选图说明采用或落选理由。")
+            clean_reasons = {k: text_value(v, 300, "理由", empty=k == "overall", lines=True)
+                             for k, v in reasons.items()}
             comment = text_value(params.get("comment", ""), 400, "总评", empty=True, lines=True)
             payload = {
                 "scores": clean_scores, "ranking": ranking, "decision": decision,
@@ -292,14 +296,13 @@ class ExperimentLab:
             raw = tx.execute("SELECT * FROM blind_reviews WHERE id=?", (rid,)).fetchone()
             check(raw is not None, "未找到该盲评会话", "not_found", 404)
             rev = _blind_row(self.db, raw)
-            if rev["status"] == "unblinded":
-                return self.get_blind(rid)
-            ballots = tx.execute("SELECT seat FROM blind_ballots WHERE review_id=?", (rid,)).fetchall()
-            check(len(ballots) >= 1, "至少需有一席完成投票后才能揭盲。", "vote_required", 409)
-            row = verified(self.db, "blind_reviews", raw)
-            payload = parse(row["payload"])
-            payload["unblindedAt"] = utc()
-            update(self.db, tx, "blind_reviews", row, status="unblinded", updated=utc(), payload=encode(payload))
+            if rev["status"] != "unblinded":
+                voted = {r[0] for r in tx.execute("SELECT seat FROM blind_ballots WHERE review_id=?", (rid,))}
+                check(set(rev["seats"]).issubset(voted), "需所有评审席位完成投票后才能揭盲。", "vote_required", 409)
+                row = verified(self.db, "blind_reviews", raw)
+                payload = parse(row["payload"])
+                payload["unblindedAt"] = utc()
+                update(self.db, tx, "blind_reviews", row, status="unblinded", updated=utc(), payload=encode(payload))
         return self.get_blind(rid)
 
     # ------------------------------------------------------------------
@@ -332,7 +335,8 @@ class ExperimentLab:
                     children.append({"run": cid, "state": "missing"})
             exp["childrenStatus"] = children
             exp["deliveredCount"] = sum(1 for c in children if c["state"] == "delivered")
-            exp["failedCount"] = sum(1 for c in children if c["state"] in ("failed", "rejected"))
+            exp["failedCount"] = sum(1 for c in children if c["state"] in ("failed", "rejected", "missing"))
+            exp["unknownCount"] = sum(1 for c in children if c["state"] == "unknown")
             exp["pendingCount"] = sum(1 for c in children if c["state"] in ("queued", "running"))
         return exp
 
@@ -354,10 +358,14 @@ class ExperimentLab:
                    ["label", "routeKind", "run"])
             rid = entry["run"]
             check(type(rid) is str and RUN_ID.fullmatch(rid), "路线运行号无效")
+            check(not any(r["run"] == rid for r in records), "同一运行不能重复作为对照路线。")
+            check(type(entry.get("adopted", False)) is bool, "采用状态须使用布尔值。")
             item = self.db.item(rid, trace=True)
             actions = self.studio.providers.actions(rid)
             total_ms = sum(int(s.get("ms", 0)) for s in item.get("trace", []))
-            scores = entry.get("scores") or [75, 75]
+            scores = entry.get("scores")
+            if scores is None:
+                scores = []
             check(type(scores) is list and all(type(x) in (int, float) and 0 <= x <= 100 for x in scores),
                   "评分须为 0–100 数值列表")
             records.append({
@@ -367,7 +375,7 @@ class ExperimentLab:
                 "run": rid, "flow": item["flow"], "rev": item["rev"],
                 "state": item["state"], "deliverable": item["state"] == "delivered",
                 "scores": scores, "adopted": bool(entry.get("adopted", False)),
-                "manualInterventions": int(entry.get("manualInterventions", 0)),
+                "manualInterventions": bounded(entry.get("manualInterventions", 0), 0, 2147483647, "人工介入次数"),
                 "latencyMs": total_ms,
                 "externalActions": len(actions),
                 "costSource": "本地免费合成（0 费用）" if not actions else f"隔离账本记录 {len(actions)} 次外部动作（真实费用未知）",
@@ -397,8 +405,8 @@ class ExperimentLab:
             scored.append({**r, "aggregateScore": val, "passed": passed})
         generated = len(records)
         deliverable = sum(1 for r in records if r["deliverable"])
-        reviewed = sum(1 for r in records if r["scores"])
-        adopted = sum(1 for r in records if r["adopted"])
+        reviewed = sum(1 for r in records if r["deliverable"] and r["scores"])
+        adopted = sum(1 for r in records if r["deliverable"] and r["scores"] and r["adopted"])
         rejected = sum(1 for r in records if r["state"] == "rejected")
         unknown = sum(1 for r in records if r["state"] == "unknown")
         winner = None
@@ -464,59 +472,99 @@ class ExperimentLab:
         doc = self.db.current(params["flow"], params["rev"])
         body = params["body"]
         check(type(body) is dict and "request" in body, "批次意图须包含有效请求体")
-        approvals = params.get("approvals") or []
+        approvals = params.get("approvals", [])
         parent_id = uid()
-        child_runs = []
-        sub_keys = []
-        for idx in range(1, count + 1):
-            sub_key = f"batch.{parent_id[:12]}.c{idx}"
-            sub_keys.append(sub_key)
+        check(type(approvals) is list, "批次授权须为列表。")
+        check(not params.get("quickRun"), "批排不支持智能直跑，外发请逐单预演授权。", "approval", 409)
+        check(not approvals or (len(approvals) == count and all(type(a) is str and a for a in approvals)
+                                and len(set(approvals)) == count), "请为每份候选提供独立的试跑授权。", "approval", 409)
+        gate = threading.BoundedSemaphore(max_parallel)
+        sub_keys = [f"batch.{parent_id[:12]}.c{idx}" for idx in range(1, count + 1)]
+        now = utc()
+        payload = {
+            "name": name, "flow": doc["id"], "rev": doc["rev"],
+            "intentHash": digest(body), "count": count, "maxParallel": max_parallel,
+            "parentBudgetCap": budget_cap, "plannedActions": 0, "subKeys": sub_keys, "childRuns": [],
+            "decision": "pending", "boundary": "仅支持作者受控实验批排，公开 /v1/renders 仍严格保持每单一张交付图。",
+        }
+        with self.db.tx() as tx:
+            store(self.db, tx, "experiments", dict(
+                id=parent_id, created=now, updated=now, kind="batch", status="submitting", payload=encode(payload)
+            ))
+
+        def link_child(tx, item):
+            raw = tx.execute("SELECT * FROM experiments WHERE id=?", (parent_id,)).fetchone()
+            row = verified(self.db, "experiments", raw)
+            check(row["status"] == "submitting", "批次已停止接单。", "settled", 409)
+            current = parse(row["payload"])
+            if item["bundle"]["lock"].get("providers"):
+                cost = tx.execute("SELECT count(*) FROM external_actions WHERE run=?", (item["id"],)).fetchone()[0]
+                check(current["plannedActions"] + cost * (count - len(current["childRuns"])) <= budget_cap,
+                      "本批次外发总动作数超过父预算上限。", "budget", 429)
+                current["plannedActions"] += cost
+            fingerprint = digest([item["bundle"]["seal"], item.get("orderResolution")])
+            check(current.setdefault("inputSeal", fingerprint) == fingerprint,
+                  "批次内工作流、参考或接收方发生变化，已停止接单。", "conflict", 409)
+            current["childRuns"].append(item["id"])
+            update(self.db, tx, "experiments", row, updated=utc(), payload=encode(current))
+
+        failure = None
+        for idx in range(count):
             trial_params: dict[str, Any] = {
-                "flow": doc["id"], "rev": doc["rev"],
-                "request": body["request"],
+                "flow": doc["id"], "rev": doc["rev"], "request": body["request"],
             }
             if "schema" in body:
                 trial_params["sceneBody"] = body
             elif "context" in body:
                 trial_params["context"] = body["context"]
-            if idx - 1 < len(approvals) and approvals[idx - 1]:
-                trial_params["approval"] = approvals[idx - 1]
-            elif params.get("quickRun"):
-                trial_params["quickRun"] = True
-            res = self.studio.preview(trial_params)
-            child_runs.append(res["id"])
+            if idx < len(approvals) and approvals[idx]:
+                trial_params["approval"] = approvals[idx]
+            try:
+                self.studio.preview(trial_params, on_accept=link_child, gate=gate)
+            except Fault as err:
+                failure = {"slot": idx + 1, "code": err.code, "error": err.body.get("error", "子单提交未完成")}
+                break
 
-        now = utc()
-        payload = {
-            "name": name, "flow": doc["id"], "rev": doc["rev"],
-            "intentHash": digest(body), "count": count, "maxParallel": max_parallel,
-            "parentBudgetCap": budget_cap, "subKeys": sub_keys, "childRuns": child_runs,
-            "decision": "pending", "boundary": "仅支持作者受控实验批排，公开 /v1/renders 仍严格保持每单一张交付图。",
-        }
         with self.db.tx() as tx:
-            store(self.db, tx, "experiments", dict(
-                id=parent_id, created=now, updated=now, kind="batch", status="running", payload=encode(payload)
-            ))
+            raw = tx.execute("SELECT * FROM experiments WHERE id=?", (parent_id,)).fetchone()
+            row = verified(self.db, "experiments", raw)
+            if row["status"] == "submitting":
+                current = parse(row["payload"])
+                status = "running"
+                if failure is not None:
+                    current["submissionError"] = failure
+                    status = "partial" if current["childRuns"] else "failed"
+                update(self.db, tx, "experiments", row, status=status, updated=utc(), payload=encode(current))
         return self.get_experiment(parent_id)
 
     def cancel_batch(self, params: dict) -> dict:
         fields(params, ["id"], ["id"])
         eid = params["id"]
         check(type(eid) is str and RUN_ID.fullmatch(eid), "批次 ID 无效")
-        exp = self.get_experiment(eid)
-        check(exp["kind"] == "batch", "仅多候选批次支持取消子单")
-        cancelled = []
-        for cid in exp["childRuns"]:
-            try:
-                self.studio.providers.control({"op": "cancel", "id": cid, "note": "batch_cancel"})
-                cancelled.append(cid)
-            except Fault:
-                pass
-        with self.db.tx() as tx:
+        providers = self.studio.providers
+        with providers.send_lock, self.db.tx() as tx:
             raw = tx.execute("SELECT * FROM experiments WHERE id=?", (eid,)).fetchone()
+            check(raw is not None, "未找到批次", "not_found", 404)
             row = verified(self.db, "experiments", raw)
+            check(row["kind"] == "batch", "仅多候选批次支持取消子单")
+            check(row["status"] not in ("decided", "rejected"), "批次已有最终决定。", "settled", 409)
             payload = parse(row["payload"])
-            payload["cancelledChildren"] = sorted(set(payload.get("cancelledChildren", [])) | set(cancelled))
+            cancelled = set(payload.get("cancelledChildren", []))
+            for cid in payload["childRuns"]:
+                child = self.db._item(tx, cid)
+                if cid in cancelled or child["state"] not in ("queued", "running"):
+                    continue
+                if child["state"] == "queued":
+                    self.db._finish(tx, cid, {"state": "failed", "code": "cancelled", "error": "批次已取消。"})
+                    cancelled.add(cid)
+                elif child["bundle"]["lock"].get("providers"):
+                    pending = tx.execute("SELECT * FROM external_actions WHERE run=? AND state='reserved'", (cid,)).fetchall()
+                    for action in pending:
+                        providers._transition(tx, action, "released", fault=encode({"code": "cancel"}))
+                    providers.audit(tx, cid, "cancel", {"note": "batch_cancel"})
+                    if pending:
+                        cancelled.add(cid)
+            payload["cancelledChildren"] = sorted(cancelled)
             update(self.db, tx, "experiments", row, status="cancelled", updated=utc(), payload=encode(payload))
         return self.get_experiment(eid)
 
@@ -529,9 +577,17 @@ class ExperimentLab:
             raw = tx.execute("SELECT * FROM experiments WHERE id=?", (eid,)).fetchone()
             check(raw is not None, "未找到批次", "not_found", 404)
             row = verified(self.db, "experiments", raw)
+            check(row["kind"] == "batch" and row["status"] in ("running", "partial", "cancelled"),
+                  "批次尚未完成接单或已决定。", "settled", 409)
             payload = parse(row["payload"])
             decision = params["decision"]
             check(decision == "reject_all" or decision in payload["childRuns"], "决定须为子单运行号或 reject_all")
+            for cid in payload["childRuns"]:
+                child = self.db._item(tx, cid)
+                check(child["state"] not in ("queued", "running"), "请先等待子单结束或取消批次。", "busy", 409)
+                if cid == decision:
+                    check(child["state"] == "delivered", "仅可采用已交付子单。", "no_delivery", 409)
+                    self.archive.data(child["result"]["image"])
             payload["decision"] = decision
             payload["decisionReason"] = text_value(params.get("reason", ""), 240, "决定理由", empty=True)
             status = "rejected" if decision == "reject_all" else "decided"
@@ -546,7 +602,8 @@ class ExperimentLab:
 def parse_vision_verdict(raw_text: str, aliases: list[str]) -> dict:
     """Strictly parse structured JSON verdict from a multimodal vision judge model."""
     obj = parse(raw_text.strip())
-    check(type(obj) is dict and "scores" in obj, "视觉评委未返回含 scores 的 JSON 对象", "judge_malformed", 409)
+    check(type(obj) is dict and "scores" in obj and set(obj) <= {"scores", "reasons", "rejectAll"}
+          and type(obj.get("rejectAll", False)) is bool, "视觉评委判词字段或类型无效", "judge_malformed", 409)
     scores = obj["scores"]
     check(type(scores) is dict and set(scores) == set(aliases), "视觉评委打分集合与候选代号不匹配", "judge_malformed", 409)
     clean_scores = {}
@@ -555,10 +612,10 @@ def parse_vision_verdict(raw_text: str, aliases: list[str]) -> dict:
         check(type(v) in (int, float) and 0 <= v <= 100, f"候选 {al} 分数越界（须 0–100）", "judge_range", 409)
         clean_scores[al] = round(float(v), 2)
     reasons = obj.get("reasons", {})
-    if not isinstance(reasons, dict):
-        reasons = {}
-    clean_reasons = {al: str(reasons.get(al, ""))[:200] for al in aliases}
-    reject_all = bool(obj.get("rejectAll", False))
+    check(type(reasons) is dict and set(reasons) <= set(aliases) and all(type(v) is str for v in reasons.values()),
+          "视觉评委理由无效", "judge_malformed", 409)
+    clean_reasons = {al: reasons.get(al, "")[:200] for al in aliases}
+    reject_all = obj.get("rejectAll", False)
     return {"scores": clean_scores, "reasons": clean_reasons, "rejectAll": reject_all}
 
 
