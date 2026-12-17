@@ -484,7 +484,7 @@ class Journal:
                 self.providers.reserve(tx, item, resolution=resolved)
             return item, True
 
-    def trial(self, mode, doc, bundle, body, parent=None, *, permit=None, resolution=None):
+    def trial(self, mode, doc, bundle, body, parent=None, *, permit=None, resolution=None, on_accept=None):
         with self._intake() as (tx, insert):
             if parent is None:
                 check(self._flow(tx, doc["id"], expect=doc["rev"]) == doc, "草稿已变化", "conflict", 409)
@@ -494,6 +494,8 @@ class Journal:
                 item["orderResolution"] = resolution
             if bundle["lock"].get("providers"):
                 self.providers.reserve(tx, item, permit=permit, resolution=resolution)
+            if on_accept is not None:
+                on_accept(tx, item)
             return item
 
     def _item(self, tx, id, *, public=False, trace=False):
