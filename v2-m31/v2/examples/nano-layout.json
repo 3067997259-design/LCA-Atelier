@@ -1,0 +1,104 @@
+{
+  "name": "构图 · 自动选画幅",
+  "id": "twoLines",
+  "rev": 1,
+  "graph": {
+    "nodes": [
+      {
+        "id": "start",
+        "type": "atelier.local.Request",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "rewrite",
+        "type": "atelier.local.LLM",
+        "data": {
+          "preset": "",
+          "contextKeys": "",
+          "skill": "",
+          "instruction": "为这幅画拟定绘图提示词，选择合适的构图比例。",
+          "pattern": "{text}",
+          "readDownstream": true,
+          "field": "layout",
+          "structure": ""
+        },
+        "ui_properties": {
+          "position": {
+            "x": 258,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "paint",
+        "type": "atelier.local.Generate",
+        "data": {
+          "preset": "",
+          "contextKeys": "",
+          "skill": "",
+          "size": "",
+          "quality": "",
+          "aspect_ratio": "upstream",
+          "image_size": "1K"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 558,
+            "y": 0
+          }
+        }
+      },
+      {
+        "id": "out",
+        "type": "atelier.local.Output",
+        "data": {},
+        "ui_properties": {
+          "position": {
+            "x": 848,
+            "y": 0
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "start",
+        "sourceHandle": "text",
+        "target": "rewrite",
+        "targetHandle": "text",
+        "edge_type": "data"
+      },
+      {
+        "id": "e2",
+        "source": "rewrite",
+        "sourceHandle": "text",
+        "target": "paint",
+        "targetHandle": "text",
+        "edge_type": "data"
+      },
+      {
+        "id": "e3",
+        "source": "rewrite",
+        "sourceHandle": "f_ratio",
+        "target": "paint",
+        "targetHandle": "ratio",
+        "edge_type": "data"
+      },
+      {
+        "id": "e4",
+        "source": "paint",
+        "sourceHandle": "image",
+        "target": "out",
+        "targetHandle": "image",
+        "edge_type": "data"
+      }
+    ]
+  }
+}

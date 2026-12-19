@@ -21,6 +21,7 @@ __pycache__/
 
 # Heavy local run outputs, archives, and reference media/books
 /runs/
+**/runs/
 *.sqlite*
 *.safetensors
 *.ckpt

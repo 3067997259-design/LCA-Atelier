@@ -1,0 +1,105 @@
+{
+  "version": "2026.12.17.2",
+  "families": [
+    {
+      "protocol": "gemini-v1beta/1",
+      "match": ["nano-banana-3*", "gemini-3.5*-image*", "gemini-3-pro-image*", "gemini-3.*-pro-image*"],
+      "label": "Nano Banana 3 / Pro Image",
+      "capability": "image",
+      "context": 131072,
+      "max_refs": 8,
+      "aspect_ratios": ["", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "4:1", "1:4"],
+      "image_sizes": ["", "1K", "2K", "4K"],
+      "notes": "支持文生图与多图参考编辑，支持 1K/2K/4K 及扩展画幅。"
+    },
+    {
+      "protocol": "gemini-v1beta/1",
+      "match": ["gemini-3.1-flash-image*", "nano-banana-2*"],
+      "label": "Nano Banana 2 · Gemini 3.1 Flash Image",
+      "capability": "image",
+      "context": 131072,
+      "max_refs": 6,
+      "aspect_ratios": ["", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
+      "image_sizes": ["", "1K", "2K", "4K"],
+      "notes": "支持文生图与参考图编辑，可选比例与 1K/2K/4K 分辨率。"
+    },
+    {
+      "protocol": "gemini-v1beta/1",
+      "match": ["gemini-2.5-flash-image*", "nano-banana"],
+      "label": "Nano Banana · Gemini 2.5 Flash Image",
+      "capability": "image",
+      "context": 65536,
+      "max_refs": 3,
+      "aspect_ratios": ["", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
+      "image_sizes": [""],
+      "notes": "支持文生图与参考图编辑，可指定画幅比例。"
+    },
+    {
+      "protocol": "gemini-v1beta/1",
+      "match": ["*image*", "*imagen*", "*banana*"],
+      "label": "Gemini 图像模型",
+      "capability": "image",
+      "context": 131072,
+      "max_refs": 6,
+      "aspect_ratios": ["", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
+      "image_sizes": ["", "1K", "2K", "4K"],
+      "notes": "通用 Gemini 图像模型档案，可按实际接口增减选项。"
+    },
+    {
+      "protocol": "gemini-v1beta/1",
+      "match": ["gemini-3.6-flash*", "gemini-3.5-flash*", "gemini-3*-pro*", "gemini-2.5-*", "gemini-*"],
+      "label": "Gemini 文字模型",
+      "capability": "text",
+      "context": 1048576,
+      "max_refs": 0,
+      "notes": "支持提示词改写、镜头构思与结构化 JSON 输出。"
+    },
+    {
+      "protocol": "openai-v1-inline/1",
+      "match": ["gpt-image-1.5*", "gpt-image-1*", "gpt-image-*"],
+      "label": "GPT Image",
+      "capability": "image",
+      "context": 32768,
+      "max_refs": 6,
+      "sizes": ["", "auto", "1024x1024", "1536x1024", "1024x1536"],
+      "qualities": ["", "auto", "low", "medium", "high"],
+      "notes": "支持文生图与多图参考编辑。"
+    },
+    {
+      "protocol": "openai-v1-inline/1",
+      "match": ["*image*", "*dall-e*", "*flux*", "*imagen*", "*banana*", "*seedream*", "*kolors*"],
+      "label": "OpenAI 兼容图像模型",
+      "capability": "image",
+      "context": 32768,
+      "max_refs": 4,
+      "sizes": ["", "auto", "1024x1024", "1536x1024", "1024x1536"],
+      "qualities": ["", "auto", "low", "medium", "high"],
+      "notes": "通用 OpenAI 兼容图像模型，可自定义尺寸和质量。"
+    },
+    {
+      "protocol": "openai-v1-inline/1",
+      "match": ["*"],
+      "label": "OpenAI 兼容文字模型",
+      "capability": "text",
+      "context": 128000,
+      "max_refs": 0,
+      "notes": "支持提示词改写与结构化字段输出。"
+    }
+  ],
+  "defaults": {
+    "gemini-v1beta/1": {
+      "name": "Google Gemini 原生",
+      "base": "https://generativelanguage.googleapis.com/v1beta",
+      "aspect_ratios": ["", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "4:1", "1:4"],
+      "image_sizes": ["", "1K", "2K", "4K"],
+      "max_refs": 8
+    },
+    "openai-v1-inline/1": {
+      "name": "OpenAI 兼容",
+      "base": "https://api.openai.com/v1",
+      "sizes": ["", "auto", "1024x1024", "1536x1024", "1024x1536"],
+      "qualities": ["", "auto", "low", "medium", "high"],
+      "max_refs": 8
+    }
+  }
+}

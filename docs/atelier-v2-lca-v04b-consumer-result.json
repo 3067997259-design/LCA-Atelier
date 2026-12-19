@@ -1,0 +1,319 @@
+{
+  "schema_version": "lca-consumer-report/1",
+  "report_type": "M3.1-preflight-c01-c06",
+  "generated_utc": "2026-12-17T16:58:52.961Z",
+  "lca_build": {
+    "component": "lca-world-illustration-adapter",
+    "version": "1.1.0",
+    "branch": "codex/world-visual-04a",
+    "commit": "a7280a088e7c917a00f752f525fcd81d50221a10",
+    "working_tree_modified": true,
+    "candidate_fingerprint_sha256": "791183c03db41daee10696380db8968e6b95727ac57a42d6f0ce1dcb06644e3a",
+    "out_digest_sha256": "072dda1227a55a33bca3d6891236a17545cb3566e49470eb3d925d0b969aa2c0",
+    "out_digest_method": "SHA-256 of JSON.stringify(sorted path to file SHA-256 map with out/ prefix and forward slashes)",
+    "out_file_count": 365
+  },
+  "atelier_kit_ref": {
+    "kit_version": "M3.1-d01-kit-1.0",
+    "contract_edition": "M3.0-rc1",
+    "protocol": "atelier.render/1",
+    "hashes": {
+      "atelier-v2-lca-interface.md": "dc6d9558471c2ea8f3fd5d88ef01e280c3a76903745af4b15ef1158655486baa",
+      "atelier-v2-lca-contract/scene-v1.schema.json": "944dd118a2778582c62afa1f166c0cefa7f30735377a6cc62105a06f52ab398a",
+      "atelier-v2-lca-contract/job-v1.schema.json": "f05e6b3411418bb041528f996a6c327a2be32d473893bc067741d75d91a6bee8",
+      "atelier-v2-lca-contract/fixtures.json": "9db9b90dd02c95b39b314d44404850986fd89d23df8b8641e76f5719047b708a",
+      "extended-vectors.json": "18b1fb3fd0277fbb23f3017a4e9bd5adc7bd91533be5ff82b1904449fab7543f"
+    }
+  },
+  "execution_environment": {
+    "adapter_mode": "memory_mock",
+    "allowed_adapter_modes": [
+      "memory_mock",
+      "offline_kit_mock",
+      "render_cli",
+      "http_direct"
+    ],
+    "submodes_verified": [
+      "memory_mock",
+      "windows_fake_render_cli_subprocess",
+      "electron_three_book_replay",
+      "electron_real_120s_wall_clock_fake_subprocess"
+    ],
+    "test_boundary": "simulated_only",
+    "real_atelier_process": false,
+    "real_provider_calls": 0,
+    "real_cost_usd": 0,
+    "counter_scope": "C01–C06 mock ledger only. Electron sessions counted separately. Run aliases label scenarios."
+  },
+  "redaction_attestation": {
+    "contains_tokens_or_keys": false,
+    "contains_absolute_user_paths": false,
+    "contains_private_world_logs_or_images": false
+  },
+  "summary_counters": {
+    "original_orders_count": 18,
+    "requests": {
+      "capabilities": 51,
+      "submit": 27,
+      "lookup": 3,
+      "status": 10,
+      "image": 15
+    },
+    "auto_retries": 0,
+    "unexpected_external_submits": 0
+  },
+  "cases": {
+    "C01": {
+      "title": "能力协商、旧版/错误身份/目标变化与外发模式拦截",
+      "status": "通过",
+      "allowed_statuses": [
+        "通过",
+        "部分通过",
+        "失败",
+        "受阻",
+        "待验"
+      ],
+      "test_scope": "memory_mock",
+      "input_digest_sha256": "5cece7f332289ddab5750bad503fe2e19834665ee52802d5f89d90ac482852f1",
+      "request_counts": {
+        "capabilities": 5,
+        "submit": 1,
+        "lookup": 0,
+        "status": 0,
+        "image": 0
+      },
+      "accepted_count": 0,
+      "anonymized_run_ids": [
+        "c01-none"
+      ],
+      "slot_attribution_result": "全部拦截路径零受理、零挂图",
+      "recovery_result": "external 发现立即暂停新单，epoch 回滚与 target_changed 拒绝且不自动刷新补投",
+      "failed_items": [],
+      "repro_ref": "pnpm test:world-visual-04a (visual-04a-c01-c06.test.ts#C01)"
+    },
+    "C02": {
+      "title": "三种镜头（aisle/duo/empty）序列化、观察者不入镜、非法字段拒绝",
+      "status": "通过",
+      "allowed_statuses": [
+        "通过",
+        "部分通过",
+        "失败",
+        "受阻",
+        "待验"
+      ],
+      "test_scope": "memory_mock",
+      "input_digest_sha256": "d7edf05dd824ccb9c32bb3a3a2a52feb85b19597f1402328f88e955fb688ef1f",
+      "request_counts": {
+        "capabilities": 0,
+        "submit": 0,
+        "lookup": 0,
+        "status": 0,
+        "image": 0
+      },
+      "accepted_count": 0,
+      "anonymized_run_ids": [
+        "c02-compile-only"
+      ],
+      "slot_attribution_result": "三种镜头(aisle/duo/empty)字段级与基线一致；无近景由 LCA 侧明确留空，不臆造字段",
+      "recovery_result": "13/13 invalidRequests 拒绝；PNG 向量 1 通过 / 11 拒绝",
+      "failed_items": [],
+      "repro_ref": "pnpm test:world-visual-04a (visual-rc1-scene.test.ts + visual-04a-c01-c06.test.ts#C02)"
+    },
+    "C03": {
+      "title": "同一意图并发去重、丢回执重启仅只读核对原单",
+      "status": "通过",
+      "allowed_statuses": [
+        "通过",
+        "部分通过",
+        "失败",
+        "受阻",
+        "待验"
+      ],
+      "test_scope": "memory_mock",
+      "input_digest_sha256": "3c4f67037c0b47834e5c54ae63defee735483c5c909a0518ec0f30f1f7294d5f",
+      "request_counts": {
+        "capabilities": 13,
+        "submit": 6,
+        "lookup": 2,
+        "status": 2,
+        "image": 5
+      },
+      "accepted_count": 5,
+      "anonymized_run_ids": [
+        "c03-20x",
+        "c03-after-freeze",
+        "c03-after-reserve",
+        "c03-after-may-send",
+        "c03-after-accept-before-persist",
+        "c03-after-run-id",
+        "c03-after-download",
+        "c03-after-stage-before-ready"
+      ],
+      "slot_attribution_result": "20 路并发仅 1 受理，409 key_conflict 保护原单，7 个崩溃窗口均无重复受理与双扣额",
+      "recovery_result": "发送前崩溃退回 needs_confirm 并释放预留；落号前崩溃仅允许 lookup；落号后仅按号 status/image；入册后崩溃幂等升 ready",
+      "failed_items": [],
+      "repro_ref": "pnpm test:world-visual-04a (visual-rc1-queue.test.ts + visual-04a-c01-c06.test.ts#C03)"
+    },
+    "C04": {
+      "title": "等图期间世界照常推进，重启、乱序与迟到仅归档不覆盖",
+      "status": "通过",
+      "allowed_statuses": [
+        "通过",
+        "部分通过",
+        "失败",
+        "受阻",
+        "待验"
+      ],
+      "test_scope": "memory_mock",
+      "input_digest_sha256": "52e11e20c6bc41088dc886b7566e518c81543eb0b1baf0b906b63de6a2a53e50",
+      "request_counts": {
+        "capabilities": 7,
+        "submit": 3,
+        "lookup": 1,
+        "status": 3,
+        "image": 3
+      },
+      "accepted_count": 3,
+      "anonymized_run_ids": [
+        "c04-seq-late-rev3",
+        "c04-fast-empty-curr",
+        "c04-slow-duo-late"
+      ],
+      "slot_attribution_result": "修订落后与事件推进迟到均仅入历史不覆盖当前候选；先到新图与后到旧图乱序无错挂",
+      "recovery_result": "A2 精确序列跨重启 1 提交 / 1 受理 / 1 找回 / 1 查单 / 1 领图（真实 >=120s 慢图见 book 实测栏）",
+      "real_wall_clock_fake_subprocess": {
+        "delay_configured_ms": 122000,
+        "submit_to_accepted_ms": 616,
+        "total_wall_ms": 131096,
+        "backup_during_wait_ms": 230,
+        "chat_turns_during_wait": 2,
+        "status_polls": 17,
+        "placement": "historical-late",
+        "late_reason": "event-advanced"
+      },
+      "failed_items": [],
+      "repro_ref": "pnpm test:world-visual-04a && pnpm test:world-visual-04a-book"
+    },
+    "C05": {
+      "title": "全拒、失败、未知、离线、损坏图与非法回执安全降级且零自动重画",
+      "status": "通过",
+      "allowed_statuses": [
+        "通过",
+        "部分通过",
+        "失败",
+        "受阻",
+        "待验"
+      ],
+      "test_scope": "memory_mock",
+      "input_digest_sha256": "177f040f45dcb873e7cd2ed30058fa8f8f10eccd90dbbf1eba514cd0679d5481",
+      "request_counts": {
+        "capabilities": 15,
+        "submit": 12,
+        "lookup": 0,
+        "status": 0,
+        "image": 3
+      },
+      "accepted_count": 5,
+      "anonymized_run_ids": [
+        "c05-terminals",
+        "c05-http-faults",
+        "c05-image-faults"
+      ],
+      "slot_attribution_result": "所有异常与终态无图场景均未污染画册或覆盖旧图",
+      "recovery_result": "仅恢复原单允许操作，零自动补单/换模型/静默降级",
+      "failed_items": [],
+      "repro_ref": "pnpm test:world-visual-04a (visual-rc1-render-cli.test.ts + visual-04a-c01-c06.test.ts#C05)"
+    },
+    "C06": {
+      "title": "多分支、错 ID、错工作区、同修订新意图与人工拒绝正确归属",
+      "status": "通过",
+      "allowed_statuses": [
+        "通过",
+        "部分通过",
+        "失败",
+        "受阻",
+        "待验"
+      ],
+      "test_scope": "memory_mock",
+      "input_digest_sha256": "c379869ff6d6971f67406f9c5053385a08352fc25ae035aa17d2e8fecd66f46a",
+      "request_counts": {
+        "capabilities": 11,
+        "submit": 5,
+        "lookup": 0,
+        "status": 5,
+        "image": 4
+      },
+      "accepted_count": 5,
+      "anonymized_run_ids": [
+        "c06-redraw-g1",
+        "c06-redraw-g2",
+        "c06-branch",
+        "c06-revoke",
+        "c06-ws-id"
+      ],
+      "slot_attribution_result": "同修订重画旧意图归档、分叉/撤权拒挂、错工作区/错 ID 隔离、人工拒绝复领不复活",
+      "recovery_result": "旧授权与旧读取令牌全部失效，既有决定与当前槽位受保护",
+      "failed_items": [],
+      "repro_ref": "pnpm test:world-visual-04a && pnpm test:world-visual-04a-book"
+    }
+  },
+  "bilateral_confirmations": {
+    "id_mapping_ready": true,
+    "branch_and_revision_rules_aligned": true,
+    "late_arrival_retention_policy": "迟到图只归入原事件历史候选(historical-late)，即使被作者选入也只标为 previous，不抢占当前修订槽位",
+    "minimal_outbound_fields_scope": "仅允许 lca.scene/1 最小字段集(schema/workflow/target/request/scene/camera/characters)，不发送内部哈希、情绪、私聊正文或绝对路径；首次外发另行授权",
+    "peer_atelier_pending_items": []
+  },
+  "verdicts": {
+    "lca_side_ready": true,
+    "ready_to_invite_v04b": true,
+    "ready_to_invite_v04b_reason": "G01–G09 evidence verified. Isolated local scene release prepared. Joint run still pending.",
+    "v04b_passed": false
+  },
+  "electron_rehearsal": {
+    "identical": true,
+    "book1Counters": {
+      "capabilities": 7,
+      "submit": 2,
+      "accepted": 2,
+      "lookup": 2,
+      "status": 1,
+      "image": 2
+    },
+    "book2Counters": {
+      "capabilities": 2,
+      "submit": 1,
+      "accepted": 1,
+      "lookup": 0,
+      "status": 0,
+      "image": 1
+    },
+    "book3Counters": {
+      "capabilities": 0,
+      "submit": 0,
+      "accepted": 0,
+      "lookup": 0,
+      "status": 0,
+      "image": 0
+    },
+    "book1BackupDuringPendingMs": 231,
+    "duoDrill": {
+      "ok": true,
+      "autoDisarmed": true,
+      "pausedAfterIntercept": true,
+      "duoPlacement": "historical-late",
+      "duoLateReason": "event-advanced",
+      "ledgerCounters": {
+        "capabilities": 7,
+        "submit": 2,
+        "accepted": 2,
+        "lookup": 2,
+        "status": 1,
+        "image": 2
+      }
+    },
+    "normalBookIsolated": true,
+    "realAtelierCalls": 0,
+    "realProviderCalls": 0
+  }
+}

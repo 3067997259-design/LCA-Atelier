@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atelier 3.1.0 · 作者操作卡（M3.1）</title>
+<style>
+:root{
+  --bg:#0c0e13; --panel:#151923; --panel-2:#10141d; --stroke:#2b3346;
+  --ink:#f4f6fb; --muted:#a4aec4; --amber:#f6ba5c; --cyan:#62cef7; --violet:#c2abff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.64 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;padding:28px 18px 48px}
+.wrap{max-width:1080px;margin:0 auto;display:grid;gap:18px}
+header{background:var(--panel);border:1px solid var(--stroke);border-radius:14px;padding:20px 24px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+h1{margin:0 0 4px;font-size:21px;letter-spacing:.2px}
+.sub{margin:0;color:var(--muted);font-size:13px}
+.badges{display:flex;gap:8px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;border:1px solid var(--stroke);background:var(--panel-2);font-size:12px;font-weight:700}
+.badge.amber{color:var(--amber);border-color:#684e23}
+.badge.cyan{color:var(--cyan);border-color:#265b73}
+.badge.violet{color:var(--violet);border-color:#4d3f7a}
+.paths{background:var(--panel);border:1px solid var(--stroke);border-radius:12px;padding:14px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px 18px;font-size:13px}
+.paths strong{color:var(--ink)}
+.paths span{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--stroke);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.card h2{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card .lead{margin:0;color:var(--muted);font-size:12.5px}
+.card ol{margin:4px 0 0;padding-left:20px;display:grid;gap:8px}
+.card li{color:#e2e7f3}
+code{background:#0e121a;border:1px solid #283044;padding:1px 6px;border-radius:5px;font:12.5px/1.4 Consolas,monospace;color:#f7d58b}
+pre{margin:6px 0 0;background:#0b0e15;border:1px solid var(--stroke);border-radius:9px;padding:10px 12px;overflow:auto;font:12px/1.5 Consolas,monospace;color:#cddaf4}
+footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Atelier 3.1.0 · 作者三张核心操作卡</h1>
+      <p class="sub">M3.1 联调就绪版 · 离线可双击查看 · 零外部依赖</p>
+    </div>
+    <div class="badges">
+      <span class="badge amber">◆ 画室端口 19140</span>
+      <span class="badge cyan">■ Mock-LCA 19149</span>
+      <span class="badge violet">▲ 标记 edition.m31</span>
+    </div>
+  </header>
+
+  <section class="paths" aria-label="工作区与隔离边界">
+    <div><strong>日用工作区：</strong><span><code>v2-m31\data\atelier-v2\</code></span></div>
+    <div><strong>模拟演示库：</strong><span><code>v2-m31\data\mock-lca\</code>（可随时清空重演）</span></div>
+    <div><strong>切换方式：</strong><span>终端设 <code>$env:ATELIER_V2_HOME</code>（不影响双击默认库）</span></div>
+    <div><strong>安全回退：</strong><span>先双击 <code>Stop-Atelier.cmd</code>，改用旧版入口；<strong>勿把新版库塞回旧程序</strong></span></div>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2><span class="badge amber">◆ 卡 1</span> 首张零费用图</h2>
+      <p class="lead">零 API Key、零外网请求，直接用本机合成引擎跑通资产与发布。</p>
+      <ol>
+        <li>双击 <code>Start-Atelier.cmd</code>，打开 <code>http://127.0.0.1:19140</code>。</li>
+        <li>在顶栏切到工作流 <code>scene_local</code>（语义场景 · 本机预览）。</li>
+        <li>按需在 <strong>「资产库」</strong> 建角色/场所并绑定本地 PNG；私有设定写进 <strong>「私有备注」</strong>（永不外发）。</li>
+        <li>打开 <strong>「场景解析器」</strong> 试切第一人称与双人场景，确认观察者排除与缺近景提示清晰可见。</li>
+        <li>回到画布点 <strong>「运行」</strong> 出图，再点 <strong>「发布」</strong> 启用离线入口（<code>mode="local"</code>）。</li>
+        <li>结束后双击 <code>Stop-Atelier.cmd</code> 正常停机。</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2><span class="badge cyan">■ 卡 2</span> 慢图、查单和迟到归档</h2>
+      <p class="lead">验证异步不卡世界、重启续跑、丢执只读查单与迟到图不覆盖当前画面。</p>
+      <ol>
+        <li>确认已发布 <code>scene_local</code>，双击 <code>Mock-LCA.cmd</code> 打开 <code>http://127.0.0.1:19149</code>（默认拦截 <code>external</code>）。</li>
+        <li>点 <strong>「检查能力」</strong> 核对 <code>lca.scene/1</code> 与 <code>target</code>，再提交异步订单，秒级拿到 <code>job_id</code>。</li>
+        <li>趁图片未返回时推进世界修订、记录无关事件，并关闭重开 <code>Mock-LCA.cmd</code> 验证队列持久恢复。</li>
+        <li>成图后点 <strong>「查/领图」</strong>：旧修订迟到图归入 <code>archived_late</code>，绝不覆盖当前画面；已拒绝候选重领不复活。</li>
+        <li>若提交断线未拿到 <code>id</code>，用原键原正文走只读 <code>--lookup</code>，禁止换键重投：</li>
+      </ol>
+      <pre>.\Render.cmd --lookup --key &lt;原幂等键&gt; --body-stdin --json</pre>
+    </section>
+
+    <section class="card">
+      <h2><span class="badge violet">▲ 卡 3</span> 限额、停发与恢复</h2>
+      <p class="lead">受控开启真实模型、一键止血停发、人工核对未决单与安全恢复。</p>
+      <ol>
+        <li>在 <strong>「模型」</strong> 填服务商地址与 Key（支持手填任意新模型 ID）；代理默认 <strong>「直连」</strong>，按需点 <strong>「一键读取系统代理」</strong>。</li>
+        <li>参考图许可与多模态视觉评委许可相互独立，逐版勾选；外发前先完成当前修订试跑并核对发布范围清单。</li>
+        <li>首次外发保持默认限额（<strong>总次数 1、并发 1、有效 1 小时</strong>；按动作计数，真实金额未知）。</li>
+        <li>需要停发时在 <strong>「用量与安全阀」</strong> 一键暂停，或撤销授权/清除密钥；已发在途请求不承诺撤回，旧单原图仍可复领。</li>
+        <li>遇到 <code>unknown</code>（待核对）绝不自动重试；先查供应商账单再做 <code>action ack</code>。</li>
+        <li>正常停机后双击 <code>Backup-Atelier.cmd</code> 备份；恢复到新目录将换发新 <code>workspace_id</code>，<strong>不恢复密钥、授权与重试权</strong>。</li>
+      </ol>
+    </section>
+  </div>
+
+  <footer>Atelier 3.1.0 · 完整说明见同目录 <code>README.md</code>、<code>CARDS.md</code>、<code>BACKUP.md</code> 与 <code>CLIENT.md</code></footer>
+</div>
+</body>
+</html>

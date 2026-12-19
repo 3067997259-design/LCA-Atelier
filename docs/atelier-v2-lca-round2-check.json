@@ -1,0 +1,116 @@
+{
+  "scope": "M3.1 temporary draft only",
+  "archiveMembers": 10,
+  "zipSha256": "9b7ffee37310d9a473e5b2aa8dae015f2b3f79651df26656e6cb530eb233f1c5",
+  "assets": [
+    {
+      "id": "qingxi_summer",
+      "original": "f8cb6eec15bf4dabf9b2f69798611690fa6f250f2ed4dd1af4de580d582ef68b",
+      "png": "cb5a5fc43fa55a8d59d73db913f30415bdc950b4cd7631999b93f58e368a8503",
+      "bytes": 361873
+    },
+    {
+      "id": "taozi_v2",
+      "original": "9b66353021a6d872d2efc740011940fd1bceecbb07c5e43553a885a22a9f51b2",
+      "png": "ee766fe3b3f0e572d51027f167a6775e2591a1052329bb80b8063d2426361387",
+      "bytes": 11444121
+    },
+    {
+      "id": "library_wide",
+      "original": "2bc0afbfb0f5021c20a2113d7f95a8b505ab838d215ed97b8ec749afc90d005e",
+      "png": "05d094552760b9669f252dd24a2ea238c5443f657701c51fbd0ae3f75300f8ae",
+      "bytes": 1691901
+    },
+    {
+      "id": "library_close",
+      "original": "654c22c90ca67702f18c4399519c687ba925af121c262fc000bb140c6b1bda2d",
+      "png": "7022b34aa93c0d7699784a575112a9f9047b9a7d7168714558a3cc551388d83b",
+      "bytes": 1531074
+    }
+  ],
+  "cases": [
+    {
+      "case": "empty",
+      "closeAvailable": false,
+      "selected": [],
+      "missing": [],
+      "pngBytes": 0
+    },
+    {
+      "case": "library_empty",
+      "closeAvailable": false,
+      "selected": [
+        "library_wide"
+      ],
+      "missing": [],
+      "pngBytes": 1691901
+    },
+    {
+      "case": "aisle",
+      "closeAvailable": false,
+      "selected": [
+        "qingxi_summer",
+        "library_wide"
+      ],
+      "missing": [
+        "close_missing_fallback_wide"
+      ],
+      "pngBytes": 2053774
+    },
+    {
+      "case": "duo",
+      "closeAvailable": false,
+      "selected": [
+        "taozi_v2",
+        "qingxi_summer",
+        "library_wide"
+      ],
+      "missing": [],
+      "pngBytes": 13497895
+    },
+    {
+      "case": "empty",
+      "closeAvailable": true,
+      "selected": [],
+      "missing": [],
+      "pngBytes": 0
+    },
+    {
+      "case": "library_empty",
+      "closeAvailable": true,
+      "selected": [
+        "library_wide"
+      ],
+      "missing": [],
+      "pngBytes": 1691901
+    },
+    {
+      "case": "aisle",
+      "closeAvailable": true,
+      "selected": [
+        "qingxi_summer",
+        "library_close"
+      ],
+      "missing": [],
+      "pngBytes": 1892947
+    },
+    {
+      "case": "duo",
+      "closeAvailable": true,
+      "selected": [
+        "taozi_v2",
+        "qingxi_summer",
+        "library_wide"
+      ],
+      "missing": [],
+      "pngBytes": 13497895
+    }
+  ],
+  "blockedAsExpected": {
+    "unsupportedOutfit": "asset_unavailable",
+    "onlyTwoReferences": "provider_refs"
+  },
+  "apiJobs": 0,
+  "externalActions": 0,
+  "passed": true
+}
