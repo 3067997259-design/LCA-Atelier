@@ -334,8 +334,12 @@ def normalize(graph, *, complete=False, providers=None):
             for x in ports(n, "inputs"):
                 check((k, x) in links, f"节点 {k} 的 {x} 端口还没接线", "unbound", node=k)
             if n["type"] == PREFIX + "Pick":
-                # Check both sides of a switch, even if the release probe takes only one.
+                # Anonymization adds ballot metadata without changing the batch size.
                 source, _ = links[k, "batch"]
+                while nodes[source]["type"] == PREFIX + "BlindAnonymize":
+                    check((source, "batch") in links, f"节点 {source} 的 batch 端口还没接线",
+                          "unbound", node=source)
+                    source, _ = links[source, "batch"]
                 batch = nodes[source]
                 size = (len(ports(batch, "inputs")) if batch["type"] == PREFIX + "Pair"
                         else batch["data"].get("count"))
