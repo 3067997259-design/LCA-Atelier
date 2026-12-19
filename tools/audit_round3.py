@@ -131,12 +131,30 @@ def main() -> None:
     for a in all_actions:
         actions_by_run.setdefault(a["run"], []).append(a)
 
+    if final_ctrl_enabled:
+        raise RuntimeError("Expected the LCA master switch to be disabled")
+
+    expected = (("aisle", "evt-02", 3, "first_person"),
+                ("duo", "evt-03", 4, "third_person"))
+    runs_by_id = {r["id"]: r for r in v3_runs}
+    if len(runs_by_id) != len(v3_runs):
+        raise RuntimeError("Duplicate Atelier run ID")
+    matched_run_ids = set()
+    matched_plate_ids = set()
     matched_scenes = []
-    for idx, (sname, exp_rev) in enumerate((("aisle", 3), ("duo", 4))):
-        lr = finals[idx]
-        ar = v3_runs[idx]
-        if lr["runId"] != ar["id"]:
-            raise RuntimeError(f"Run ID mismatch on {sname}: LCA {lr['runId']} vs Atelier {ar['id']}")
+    for sname, event_id, exp_rev, perspective in expected:
+        scene_matches = [r for r in finals if
+                         (r["intent"]["eventId"], r["intent"]["sceneId"], r["intent"]["revision"])
+                         == (event_id, "library-aisle", exp_rev)]
+        if len(scene_matches) != 1:
+            raise RuntimeError(f"Expected one LCA order for {sname} r{exp_rev}")
+        lr = scene_matches[0]
+        ar = runs_by_id.get(lr["runId"])
+        if ar is None or lr["runId"] in matched_run_ids:
+            raise RuntimeError(f"Missing or repeated Atelier run for {sname}")
+        matched_run_ids.add(lr["runId"])
+        if lr.get("perspective") != perspective:
+            raise RuntimeError(f"Unexpected LCA perspective for {sname}")
         img_rec = ar["result"]["image"]
         with identity.Exclusive(ATELIER_HOME), closing(studio.Studio(ATELIER_HOME, identity.Identity(ATELIER_HOME).stamp)) as app2:
             pub_bytes = app2.archive.data(img_rec)
@@ -144,7 +162,24 @@ def main() -> None:
         plate_entry = next((c for c in candidates if c["plate"]["id"] == lr["stagedPlateId"]), None)
         if not plate_entry:
             raise RuntimeError(f"Missing candidate plate for {sname}")
-        lca_sha = plate_entry["plate"]["sha256"]
+        plate = plate_entry["plate"]
+        if plate["id"] in matched_plate_ids:
+            raise RuntimeError(f"Repeated candidate plate for {sname}")
+        matched_plate_ids.add(plate["id"])
+        intent = lr["intent"]
+        expected_attribution = {
+            "branchId": intent["branchId"],
+            "slotId": intent["slotId"],
+            "sceneId": intent["sceneId"],
+            "sceneRevision": intent["revision"],
+            "intentGen": intent["intentGen"],
+            "placement": "current-candidate",
+            "perspective": perspective,
+        }
+        attribution = plate.get("attribution") or {}
+        if any(attribution.get(k) != v for k, v in expected_attribution.items()):
+            raise RuntimeError(f"Unexpected LCA candidate attribution for {sname}")
+        lca_sha = plate["sha256"]
         if not (pub_sha == img_rec["sha256"] == lr["job"]["sha256"] == lca_sha):
             raise RuntimeError(f"SHA-256 mismatch on {sname}")
         if plate_entry["plate"]["source"] != "atelier-external" or lr["placement"] != "current-candidate":
