@@ -408,17 +408,13 @@ def wire_fallback_redraw(run_name: str) -> dict:
                 **fb_stage1_data,
             ),
             _node(
-                "PromptFormat", "fb_refine_brief", 4200, 560,
-                slotCount=2,
-                template="{in1}\n\n【本次重画第二阶段锁脸与换装参考图对位】\n{in2}",
-            ),
-            _node(
                 "Generate", "fallback_refine", 4540, 420,
                 useDraft=True, draftOrder="draft-first", refMode="port", requireRefs=True, inlineRoleLabels=True,
                 model=m_banana["id"], aspect_ratio="3:2", image_size="2K", size="", quality="", skill=paint_sk["id"],
                 promptPrefix=(
-                    "【拒稿兜底·第二阶段骨相比例覆盖校准与细节统合】在新重画的第一阶段底稿基础上，"
-                    "严格核查并确保警告中的上一版拒稿原因已彻底消除，对照后续角色正脸/侧脸参考图还原18-19岁大一女生短中庭柔和圆润骨相、清透细线淡彩质感与左右配饰："
+                    "【第二阶段：在本轮新底稿上精修】参考图 1 是本轮第一阶段刚生成的底稿，是本次编辑的画布。"
+                    "保留图 1 的构图、机位、景别、人物姿态与前后遮挡；后续参考图仅用于校准脸、服装、配饰与笔触。"
+                    "只做上述精修，交付与图 1 相同的镜头和动作："
                 ),
             ),
             _node("FallbackImage", "fallback_join", 4880, 140),
@@ -432,9 +428,8 @@ def wire_fallback_redraw(run_name: str) -> dict:
             _edge("e_s1_fbd_2", "stage1_refs", "text", "fb_draft_brief", "in2"),
             _edge("e_fbd_txt", "fb_draft_brief", "text", "fallback_draft", "text"),
             _edge("e_s1_fbd_refs", "stage1_refs", "refs", "fallback_draft", "refs"),
-            _edge("e_rg_fbr_1", "repair_gate", "fallbackText", "fb_refine_brief", "in1"),
-            _edge("e_s2_fbr_2", "stage2_refs", "text", "fb_refine_brief", "in2"),
-            _edge("e_fbr_txt", "fb_refine_brief", "text", "fallback_refine", "text"),
+            # The draft input gates this branch; rejected-draft instructions stop at stage 1.
+            _edge("e_fbr_txt", "refine_brief", "text", "fallback_refine", "text"),
             _edge("e_fbd_fbr_img", "fallback_draft", "image", "fallback_refine", "draft"),
             _edge("e_s2_fbr_refs", "stage2_refs", "refs", "fallback_refine", "refs"),
             _edge("e_rg_fbj_prim", "repair_gate", "image", "fallback_join", "primary"),
