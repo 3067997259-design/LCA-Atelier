@@ -663,6 +663,7 @@ def aggregate_vision_ballots(
         first_al = aliases[0] if aliases else ""
         return {
             "winner": None, "winnerAlias": None, "scores": {},
+            **({"bestRejectedAlias": first_al, "bestRejectedIndex": ballots["aliasToIndex"][first_al]} if first_al else {}),
             "critique": _collect_critique(first_al) if first_al else "",
             "reason": "所有有效评委席均拒绝或缺席，未交付图片。",
             "validSeats": 0, "allRejectVotes": all_reject_votes,
@@ -671,6 +672,7 @@ def aggregate_vision_ballots(
         first_al = aliases[0] if aliases else ""
         return {
             "winner": None, "winnerAlias": None, "scores": {},
+            **({"bestRejectedAlias": first_al, "bestRejectedIndex": ballots["aliasToIndex"][first_al]} if first_al else {}),
             "critique": _collect_critique(first_al) if first_al else "",
             "reason": f"触发守门评委一票否决（{all_reject_votes} 席判定全拒），未交付图片。",
             "validSeats": len(valid_seats), "allRejectVotes": all_reject_votes,
@@ -679,6 +681,7 @@ def aggregate_vision_ballots(
         first_al = aliases[0] if aliases else ""
         return {
             "winner": None, "winnerAlias": None, "scores": {},
+            **({"bestRejectedAlias": first_al, "bestRejectedIndex": ballots["aliasToIndex"][first_al]} if first_al else {}),
             "critique": _collect_critique(first_al) if first_al else "",
             "reason": "多数评委判定全拒，未交付图片。",
             "validSeats": len(valid_seats), "allRejectVotes": all_reject_votes,
