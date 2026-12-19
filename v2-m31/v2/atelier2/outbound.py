@@ -131,6 +131,25 @@ def assemble(spec, text, body):
     keys = spec["contextKeys"]
     context = body.get("context", {}) if isinstance(body, dict) else {}
     subset = {k: context[k] for k in keys if k in context}
+    # RefsSelect numbers materials before an upstream draft is inserted.
+    # Rebuild only its machine-produced reference table, not director prose.
+    if spec.get("kind") == "edit" and spec.get("useDraft"):
+        rows = text.split("\n")
+        table_indices = [
+            i for i, row in enumerate(rows)
+            if row.startswith("参考图顺序：参考图 1（") and "）= " in row
+        ]
+        if table_indices:
+            labels = rich_inline_labels(
+                spec.get("refs", []),
+                use_draft=True,
+                draft_order=spec.get("draftOrder", "draft-first"),
+                use_mask=bool(spec.get("useMask") and spec["protocol"] == capabilities.GOOGLE),
+            )
+            rows[table_indices[0]] = "参考图顺序：" + "；".join(label[:-1] for label in labels)
+            for i in reversed(table_indices[1:]):
+                del rows[i]
+            text = "\n".join(rows)
     prompt = spec["pattern"].replace("{text}", text)
     neg = (spec.get("negativePrompt") or "").strip()
     neg_block = f"【负面排除约束（严禁出现）】\n{neg}" if neg else ""
