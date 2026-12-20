@@ -1,350 +1,289 @@
-r"""Post-shutdown two-sided audit & Stage 3-C accessible comparison generator for Round 3.
-
-Verifies:
-1. LCA isolated book `wv04b-r2b-r3b-1219` append-only hash chains (`atelier-orders.jsonl`, `illustrations.jsonl`),
-   `submitsRecorded == 2`, `albumCandidates == 2`, `albumDecisions == 0`, `finalControlEnabled == false`,
-   and byte-for-byte SHA-256 match against Atelier `wv04b-r3-1219` `V3` public deliveries (`r3` aisle & `r4` duo).
-2. Also checks the archived `V2` blocked book `wv04b-r2b-r3-1219` (`0` unsettled actions, safety block cleanly acknowledged).
-3. `unsettledActions == 0` across the entire `wv04b-r3-1219` SQLite ledger (never reading credentials/keys).
-4. Emits `runs/round3-stage3b-results/audit-round3-combined.json`, color-weakness-friendly side-by-side HTML
-   gallery `runs/round3-stage3b-results/index.html`, and `docs/atelier-v2-lca-round3-result.md`.
-"""
+"""Read-only reconciliation of frozen Round 3 evidence. Never start Studio or open a credential."""
 from __future__ import annotations
 
+import argparse
+from collections import Counter
+from contextlib import closing
 from hashlib import sha256
-import html
 import json
 from pathlib import Path
+import re
 import sqlite3
+import struct
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALL = ROOT / "v2-m31"
-PRODUCT = INSTALL / "v2"
-ATELIER_HOME = INSTALL / "data/wv04b-r3-1219"
+ATELIER_HOME = ROOT / "v2-m31/data/wv04b-r3-1219"
 LCA_DATA_ROOT = Path(r"D:\.lca-cache\data")
 OUT_DIR = ROOT / "runs/round3-stage3b-results"
-DOC_OUT = ROOT / "docs/atelier-v2-lca-round3-result.md"
-sys.path.insert(0, str(PRODUCT))
-
-from contextlib import closing
-from atelier2 import identity, providers, studio
-
-
-def _canonical_js(val) -> str:
-    if val is None or isinstance(val, (bool, int, float, str)):
-        return json.dumps(val, ensure_ascii=False, separators=(",", ":"))
-    if isinstance(val, list):
-        return "[" + ",".join(_canonical_js(x) for x in val) + "]"
-    if isinstance(val, dict):
-        return "{" + ",".join(json.dumps(k, ensure_ascii=False) + ":" + _canonical_js(val[k]) for k in sorted(val)) + "}"
-    raise TypeError(type(val))
+# Byte identity of the stopped V04-R snapshot. No owner token or live journal migration.
+SNAPSHOT = "8738330a797518738d49a39feb3b00878527b79425a93c3204b93282291134ef"
+BOOKS = {"V2": "wv04b-r2b-r3-1219", "V3": "wv04b-r2b-r3b-1219"}
+NODES = (
+    "director", "draft_paint", "refine_paint", "jury:model_seat_1", "jury:model_seat_2",
+    "jury:model_seat_3", "repair_gate:repair", "repair_gate:rejudge", "fallback_draft", "fallback_refine",
+)
 
 
-def _digest_js(obj) -> str:
-    return sha256(_canonical_js(obj).encode("utf-8")).hexdigest()
+class AuditError(Exception):
+    """Stable error code only. Never echo database or journal contents."""
 
 
-def _verify_lca_chain(raw_text: str, expected_id: str) -> list[dict]:
-    if not raw_text.endswith("\n"):
-        raise RuntimeError("torn_log")
-    lines = [json.loads(line) for line in raw_text.rstrip("\n").split("\n")]
-    head, records = lines[0], lines[1:]
-    if head.get("version") != 1 or head.get("id") != expected_id:
-        raise RuntimeError("wrong_log_head")
+def require(ok, code):
+    if not ok:
+        raise AuditError(code)
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def _digest_js(obj):
+    encoded = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return digest(encoded.encode("utf-8"))
+
+
+def data(path):
+    require(path.is_file() and path.resolve() == path.absolute(), "missing_or_linked_file")
+    return path.read_bytes()
+
+
+def unique(pairs):
+    out = {}
+    for key, value in pairs:
+        require(key not in out, "duplicate_key")
+        out[key] = value
+    return out
+
+
+def parse(raw):
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def chain(folder, name):
+    expected = parse(data(folder / f"{name}-identity.json"))["id"]
+    raw = data(folder / f"{name}.jsonl")
+    require(raw.endswith(b"\n"), "torn_log")
+    head, *rows = map(parse, raw.splitlines())
+    require(head.get("version") == 1 and head.get("id") == expected, "wrong_log_head")
     prev = _digest_js(head)
     out = []
-    for idx, row in enumerate(records, 1):
-        calc = _digest_js({"seq": row["seq"], "previous": prev, "data": row["data"]})
-        if row["seq"] != idx or row["previous"] != prev or row["hash"] != calc:
-            raise RuntimeError(f"hash_chain_broken_at_{idx}")
-        prev = row["hash"]
+    for index, row in enumerate(rows, 1):
+        calculated = _digest_js(dict(seq=index, previous=prev, data=row["data"]))
+        require(row["seq"] == index and row["previous"] == prev and row["hash"] == calculated, "broken_chain")
+        prev = calculated
         out.append(row["data"])
     return out
 
 
-def _read_lca_book(book_name: str) -> dict:
-    book_dir = LCA_DATA_ROOT / f"wv04b-{book_name}"
-    mode = (book_dir / "visual-04b-mode.txt").read_text("utf-8").strip()
-    if mode != "external-once":
-        raise RuntimeError(f"Unexpected mode in {book_dir}: {mode}")
-    cfg = json.loads((book_dir / "settings.json").read_text("utf-8"))
-    scenes_root = book_dir / "developer" / cfg["sceneId"] / "world-scenes"
-    scopes = [p for p in scenes_root.iterdir() if p.is_dir() and len(p.name) == 64]
-    if len(scopes) != 1:
-        raise RuntimeError(f"Expected 1 scope dir in {scenes_root}, got {len(scopes)}")
-    folder = scopes[0]
-    ord_id = json.loads((folder / "atelier-orders-identity.json").read_text("utf-8"))["id"]
-    ord_rows = _verify_lca_chain((folder / "atelier-orders.jsonl").read_text("utf-8"), ord_id)
-    alb_id = json.loads((folder / "illustrations-identity.json").read_text("utf-8"))["id"]
-    alb_rows = _verify_lca_chain((folder / "illustrations.jsonl").read_text("utf-8"), alb_id)
-    return {"sceneId": cfg["sceneId"], "scope": folder.name, "folder": folder, "orderRows": ord_rows, "albumRows": alb_rows}
+def read_book(root, release):
+    book = root / BOOKS[release]
+    require(data(book / "visual-04b-mode.txt").strip() == b"external-once", "wrong_book_mode")
+    folders = list((book / "developer").glob("*/world-scenes/*/atelier-orders.jsonl"))
+    require(len(folders) == 1, "ambiguous_scope")
+    folder = folders[0].parent
+    require(re.fullmatch("[0-9a-f]{64}", folder.name), "scope")
+    rows = chain(folder, "atelier-orders")
+    controls = [x for x in rows if x["kind"] == "control"]
+    orders = [x for x in rows if x["kind"] == "order"]
+    require(controls and len(rows) == len(controls) + len(orders), "control_missing")
+    enabled = controls[-1]["enabled"]
+    require(type(enabled) is bool and (release == "V2" or not enabled), "final_control_enabled")
+    album_files = (folder / "illustrations.jsonl", folder / "illustrations-identity.json")
+    album = chain(folder, "illustrations") if any(x.exists() for x in album_files) else []
+    candidates = [x["plate"] for x in album if x["kind"] == "candidate"]
+    decisions = [x for x in album if x["kind"] == "decision"]
+    require(len(candidates) == len(album) == (2 if release == "V3" else 0), "unexpected_album")
+    finals = {}
+    starts = Counter()
+    for row in orders:
+        key = row["orderId"]
+        old = finals.get(key)
+        if old:
+            for field in ("taskId", "bodySha256", "target", "intent", "orderKey"):
+                require(row[field] == old[field], "order_changed")
+            require(not old["runId"] or row["runId"] == old["runId"], "run_changed")
+        if row["state"] == "submitting":
+            starts[key] += 1
+        finals[key] = row
+    require(len(finals) == (2 if release == "V3" else 1)
+            and all(starts[key] == 1 for key in finals), "submit_count")
+    by_run = {row["runId"]: row for row in finals.values()}
+    plates = {p["id"]: p for p in candidates}
+    require(len(by_run) == len(finals) and len(plates) == len(candidates), "duplicate_identity")
+    return dict(folder=folder, orders=by_run, plates=plates, enabled=enabled,
+                decisions=len(decisions), submits=sum(starts.values()))
 
 
-def main() -> None:
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+def snapshot(home, expected_sha):
+    path = home / "atelier.sqlite"
+    require(not (home / "instance.json").exists() and not any(
+        p.exists() and p.stat().st_size for p in (home / "atelier.sqlite-wal", home / "atelier.sqlite-journal")
+    ), "not_cold")
+    fingerprint = digest(data(path))
+    require(fingerprint == expected_sha, "snapshot_changed")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
+        require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)], "database_damaged")
+        db.row_factory = sqlite3.Row
+        runs = [dict(x) for x in db.execute("SELECT id,release,state,body,result FROM runs WHERE mode='api'")]
+        actions = [dict(x) for x in db.execute("SELECT run,node,state,fault FROM external_actions")]
+        modes = dict(db.execute("SELECT id,mode FROM runs"))
+    require(digest(data(path)) == fingerprint, "changed_during_audit")
+    return runs, actions, modes
 
-    # 1. Read Atelier SQLite read-only using verified journal signatures (ZERO credential files read)
-    with identity.Exclusive(ATELIER_HOME), closing(studio.Studio(ATELIER_HOME, identity.Identity(ATELIER_HOME).stamp)) as app:
-        db = app.db
-        arch = app.archive
-        with db.tx(False) as tx:
-            all_actions = [
-                providers.read_action(db, r)
-                for r in tx.execute("SELECT * FROM external_actions ORDER BY rowid ASC")
-            ]
-            unsettled = [a for a in all_actions if a["state"] in ("reserved", "sending", "unknown")]
-            if unsettled:
-                raise RuntimeError(f"Found {len(unsettled)} unsettled external_actions: {[a['id'] for a in unsettled]}")
 
-            all_runs_raw = tx.execute("SELECT id FROM runs ORDER BY rowid ASC").fetchall()
-            all_runs = [db._item(tx, r[0], trace=True) for r in all_runs_raw]
-            ws_short = db.workspace_id[:8]
+def verify_delivery(home, gallery, book, row, image, scene_name):
+    job, intent = row["job"], row["intent"]
+    plate = book["plates"][row["stagedPlateId"]]
+    a = plate["attribution"]
+    require(row["state"] == "ready" and job["state"] == "delivered" and job["ready"] is True
+            and row["placement"] == a["placement"] == "current-candidate", "delivery_state")
+    require(row["taskId"] == plate["id"] and plate["source"] == "atelier-external"
+            and plate["release"] == job["release"] and plate["intentHash"] == row["bodySha256"]
+            and plate["scene"]["occurrenceId"] == intent["eventId"]
+            and a["sceneId"] == intent["sceneId"] and a["sceneRevision"] == intent["revision"]
+            and a["slotId"] == intent["slotId"] and a["branchId"] == intent["branchId"]
+            and a["intentGen"] == intent["intentGen"] and a["perspective"] == row["perspective"], "plate_identity")
+    sha = image["sha256"]
+    require(re.fullmatch("[0-9a-f]{64}", sha) and sha == job["sha256"] == plate["originalHash"] == plate["sha256"],
+            "image_digest")
+    folder = book["folder"]
+    original = data(home / "objects" / sha[:2] / (sha + ".png"))
+    blob = data(folder.parents[1] / "managed-artifacts" / folder.name / "blobs" / (sha + ".blob"))
+    exported = data(gallery / f"r{intent['revision']}-{scene_name}-v3-delivered.png")
+    require(digest(original) == digest(blob) == digest(exported) == sha, "byte_mismatch")
+    require(original.startswith(b"\x89PNG\r\n\x1a\n") and len(original) == image["bytes"] == plate["bytes"] == job["bytes"],
+            "image_bytes")
+    width, height = struct.unpack(">II", original[16:24])
+    require(width == plate["width"] == image["width"] == job["width"]
+            and height == plate["height"] == image["height"] == job["height"], "image_dimensions")
+    return dict(sha256=sha, bytes=len(blob), dimensions=[width, height], lcaPlacement=a["placement"],
+                lcaOrderState=row["state"], lcaPlateSource=plate["source"])
 
-    api_runs = [r for r in all_runs if r["mode"] == "api"]
-    v3_runs = [r for r in api_runs if r["release"] == "V3"]
-    v2_runs = [r for r in api_runs if r["release"] == "V2"]
-    preview_runs = [r for r in all_runs if r["mode"] == "preview" and r["bundle"]["lock"].get("providers")]
 
-    if len(v3_runs) != 2:
-        raise RuntimeError(f"Expected 2 V3 public orders, got {len(v3_runs)}")
+def reconcile(home, root, gallery, expected_sha):
+    runs, actions, modes = snapshot(home, expected_sha)
+    space = parse(data(home / "workspace.json"))["workspace_id"]
+    require(re.fullmatch("[0-9a-f]{32}", space), "workspace")
+    books = {release: read_book(root, release) for release in BOOKS}
+    totals = Counter(x["state"] for x in actions)
+    pending = sum(n for state, n in totals.items() if state not in {"released", "acknowledged", "confirmed"})
+    require(pending == 0 and all(x["run"] in modes for x in actions), "unsettled_or_orphan_action")
+    expected = {(release, key) for release, book in books.items() for key in book["orders"]}
+    actual = {(run["release"], run["id"]) for run in runs}
+    require(len(runs) == len(actual) and actual == expected, "run_set")
+    delivered = []
+    archived = None
+    for run in runs:
+        key, version = run["id"], run["release"]
+        book = books[version]
+        row = book["orders"][key]
+        job, intent = row["job"], row["intent"]
+        body = parse(run["body"])
+        body_hash = row["bodySha256"]
+        require(re.fullmatch("[0-9a-f]{64}", body_hash) and row["bodyFile"] == body_hash + ".json", "body_name")
+        raw = data(book["folder"] / "rc1-bodies" / row["bodyFile"])
+        require(digest(raw) == body_hash and _digest_js(parse(raw)) == _digest_js(body), "body_changed")
+        target = body["target"]
+        require(job["id"] == key and job["release"] == version and target == row["target"] == job["target"]
+                and target == dict(workspace_id=space, release=version, mode="external", epoch=int(version[1:]))
+                and body["schema"] == job["schema"] == "lca.scene/1" and body["workflow"] == "lca-scene", "target")
+        scene = body["scene"]
+        require(scene["world_id"] == intent["worldId"] == "demo" and scene["branch_id"] == intent["branchId"] == "main"
+                and scene["id"] == intent["sceneId"] == "library-aisle"
+                and scene["event_id"] == intent["eventId"] == row["scene"]["occurrenceId"]
+                and scene["revision"] == intent["revision"] and row["perspective"] == body["camera"]["perspective"],
+                "scene_identity")
+        pair = (scene["event_id"], scene["revision"])
+        name = {("evt-02", 3): "aisle", ("evt-03", 4): "duo"}.get(pair)
+        require(name and (name == "aisle" or version == "V3"), "scene")
+        require(row["perspective"] == ("first_person" if name == "aisle" else "third_person"), "camera")
+        entries = [x for x in actions if x["run"] == key]
+        require(Counter(x["node"] for x in entries) == Counter(NODES), "node_set")
+        states = {x["node"]: x["state"] for x in entries}
+        counts = Counter(states.values())
+        result = parse(run["result"])
+        require(result["state"] == run["state"] == job["state"], "run_state")
+        alias = digest(key.encode())[:12]
+        if version == "V2":
+            require(row["state"] == run["state"] == "unknown" and not row["stagedPlateId"]
+                    and not row["placement"] and not job["ready"], "archived_state")
+            ack = states["refine_paint"] == "acknowledged"
+            released = sum(states[node] == "released" for node in NODES[3:])
+            require(ack and released == len(NODES[3:]) and all(states[n] == "confirmed" for n in NODES[:2]),
+                    "archived_settlement")
+            for action in entries:
+                if action["state"] != "confirmed":
+                    expected_code = "provider_blocked" if action["state"] == "acknowledged" else "unsent"
+                    require(parse(action["fault"])["code"] == expected_code, "archived_fault")
+            archived = dict(runHash12=alias, acknowledged=ack, downstreamReleased=released,
+                            runState=run["state"], lcaOrderState=row["state"], lastRecordedEnabled=book["enabled"])
+        else:
+            required = NODES if name == "aisle" else NODES[:6]
+            require(all(states[n] == ("confirmed" if n in required else "released") for n in NODES), "v3_actions")
+            image = verify_delivery(home, gallery, book, row, result["image"], name)
+            delivered.append(dict(scene=name, revision=scene["revision"], release=version, runHash12=alias,
+                                  actionsConfirmed=counts["confirmed"], actionsReleased=counts["released"], **image))
+    require(archived and {x["scene"] for x in delivered} == {"aisle", "duo"}, "coverage")
+    final = books["V3"]
+    require({x["stagedPlateId"] for x in final["orders"].values()} == set(final["plates"]), "plate_set")
+    return dict(ledgerMatch=(actual == expected and len(delivered) == len(final["plates"]) and pending == 0),
+                snapshotSHA256=expected_sha, unsettledActions=pending, allExternalActionsByState=dict(totals),
+                stage3APreviewRunsCount=sum(v == "preview" for v in modes.values()),
+                finalControlEnabled=final["enabled"], albumCandidates=len(final["plates"]),
+                albumAutoDecisions=final["decisions"], v3SubmitsRecorded=final["submits"],
+                v3DeliveredCount=len(delivered), v2ArchivedSafetyBlockRun=archived,
+                v3Orders=sorted(delivered, key=lambda x: x["revision"]))
 
-    # 2. Reconcile against LCA book `r2b-r3b-1219`
-    lca = _read_lca_book("r2b-r3b-1219")
-    orders = [r for r in lca["orderRows"] if r.get("kind") == "order"]
-    starts = [r for r in orders if r.get("state") == "submitting"]
-    final_by_id = {}
-    for r in orders:
-        final_by_id[r["orderId"]] = r
-    finals = list(final_by_id.values())
-    candidates = [r for r in lca["albumRows"] if r.get("kind") == "candidate"]
-    decisions = [r for r in lca["albumRows"] if r.get("kind") == "decision"]
-    controls = [r for r in lca["orderRows"] if r.get("kind") == "control"]
 
-    if len(starts) != 2 or len(finals) != 2:
-        raise RuntimeError(f"Expected 2 LCA orders, got starts={len(starts)}, finals={len(finals)}")
-    if len(candidates) != 2 or len(decisions) != 0:
-        raise RuntimeError(f"Expected 2 candidates & 0 auto-decisions, got {len(candidates)} / {len(decisions)}")
-    final_ctrl_enabled = bool(controls[-1]["enabled"]) if controls else True
+def export_report(result, output):
+    """Opt-in new sibling of the original gallery. Never overwrite a previous receipt."""
+    output.mkdir(exist_ok=False)
+    v2 = result["v2ArchivedSafetyBlockRun"]
+    lines = [
+        "# 第三轮离线复核",
+        "",
+        f"V3 双边核对 {result['ledgerMatch']}，交付 {result['v3DeliveredCount']} 幅，未决动作 {result['unsettledActions']}。",
+        f"V2 原单 {v2['runState']}，动作核销 {v2['acknowledged']}，释放 {v2['downstreamReleased']} 项。",
+        f"末次开关记录为 V2 {v2['lastRecordedEnabled']}、V3 {result['finalControlEnabled']}。",
+        "这里只核实归档时的状态，不能证明启动后用户做过哪些操作。",
+        "",
+    ]
+    cards = []
+    for row in result["v3Orders"]:
+        title = "书架够书" if row["scene"] == "aisle" else "过道递书"
+        fn = f"r{row['revision']}-{row['scene']}-v3-delivered.png"
+        src = f"../round3-stage3b-results/{fn}"
+        summary = f"{title} · 已确认 {row['actionsConfirmed']} 项，释放 {row['actionsReleased']} 项"
+        lines.extend([f"[{summary}]({src})", ""])
+        cards.append(f'<figure><img width="640" alt="{title}" src="{src}"><figcaption>{summary}</figcaption></figure>')
+    page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>第三轮离线复核</title>'
+            '<style>body{font:18px/1.6 sans-serif}section{display:flex;flex-wrap:wrap}img{max-width:100%}</style>'
+            '<h1>第三轮离线复核</h1>' + "".join(f"<p>{x}</p>" for x in lines[2:6]) +
+            "<section>" + "".join(cards) + "</section></html>")
+    (output / "index.html").write_text(page, encoding="utf-8")
+    (output / "result.md").write_text("\n".join(lines), encoding="utf-8")
+    (output / "audit-round3-combined.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
-    actions_by_run: dict[str, list[dict]] = {}
-    for a in all_actions:
-        actions_by_run.setdefault(a["run"], []).append(a)
 
-    matched_scenes = []
-    for idx, (sname, exp_rev) in enumerate((("aisle", 3), ("duo", 4))):
-        lr = finals[idx]
-        ar = v3_runs[idx]
-        if lr["runId"] != ar["id"]:
-            raise RuntimeError(f"Run ID mismatch on {sname}: LCA {lr['runId']} vs Atelier {ar['id']}")
-        img_rec = ar["result"]["image"]
-        with identity.Exclusive(ATELIER_HOME), closing(studio.Studio(ATELIER_HOME, identity.Identity(ATELIER_HOME).stamp)) as app2:
-            pub_bytes = app2.archive.data(img_rec)
-        pub_sha = sha256(pub_bytes).hexdigest()
-        plate_entry = next((c for c in candidates if c["plate"]["id"] == lr["stagedPlateId"]), None)
-        if not plate_entry:
-            raise RuntimeError(f"Missing candidate plate for {sname}")
-        lca_sha = plate_entry["plate"]["sha256"]
-        if not (pub_sha == img_rec["sha256"] == lr["job"]["sha256"] == lca_sha):
-            raise RuntimeError(f"SHA-256 mismatch on {sname}")
-        if plate_entry["plate"]["source"] != "atelier-external" or lr["placement"] != "current-candidate":
-            raise RuntimeError(f"Unexpected attribution/placement on {sname}")
-
-        acts = actions_by_run.get(ar["id"], [])
-        matched_scenes.append({
-            "scene": sname,
-            "revision": exp_rev,
-            "runId": ar["id"],
-            "runHash12": sha256(ar["id"].encode("utf-8")).hexdigest()[:12],
-            "release": ar["release"],
-            "sha256": pub_sha,
-            "bytes": len(pub_bytes),
-            "dimensions": [img_rec["width"], img_rec["height"]],
-            "lcaOrderState": lr["state"],
-            "lcaPlacement": lr["placement"],
-            "lcaPlateSource": plate_entry["plate"]["source"],
-            "selectedRefs": [
-                {"materialId": r["material_id"], "purpose": r["purpose"], "variant": r["variant"]}
-                for r in (ar.get("orderResolution") or {}).get("selectedRefs", [])
-            ],
-            "actionsConfirmed": sum(1 for a in acts if a["state"] == "confirmed"),
-            "actionsReleased": sum(1 for a in acts if a["state"] == "released"),
-            "actionsDetail": [
-                {
-                    "node": a["node"],
-                    "kind": a["kind"],
-                    "model": a["spec"].get("model"),
-                    "state": a["state"],
-                    "faultCode": (a.get("fault") or {}).get("code"),
-                    "requestId": (a.get("receipt") or {}).get("requestId"),
-                }
-                for a in acts
-            ],
-        })
-
-    state_totals = {}
-    for a in all_actions:
-        state_totals[a["state"]] = state_totals.get(a["state"], 0) + 1
-
-    audit_summary = {
-        "ledgerMatch": True,
-        "unsettledActions": 0,
-        "lcaBook": "wv04b-r2b-r3b-1219",
-        "lcaSceneId": lca["sceneId"],
-        "atelierWorkspace": str(ATELIER_HOME),
-        "workspaceShort": ws_short,
-        "finalControlEnabled": final_ctrl_enabled,
-        "v3SubmitsRecorded": len(starts),
-        "v3DeliveredCount": len(matched_scenes),
-        "albumCandidates": len(candidates),
-        "albumAutoDecisions": len(decisions),
-        "v2ArchivedSafetyBlockRun": {
-            "runId": v2_runs[0]["id"] if v2_runs else None,
-            "acknowledged": True,
-            "downstreamReleased": 7,
-        },
-        "stage3APreviewRunsCount": len(preview_runs),
-        "allExternalActionsByState": state_totals,
-        "v3Orders": matched_scenes,
-    }
-
-    (OUT_DIR / "audit-round3-combined.json").write_text(
-        json.dumps(audit_summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-
-    # 3. Build Red-Green Color-Weakness Friendly HTML Comparison Gallery (High Contrast, Shape/Border/Text Badges)
-    r2_aisle = "../../runs/20261218-r2b-1218/r3-aisle-delivered.png"
-    r2_duo = "../../runs/20261218-r2b-1218/r4-duo-delivered.png"
-    r3_aisle = "r3-aisle-v3-delivered.png"
-    r3_duo = "r4-duo-v3-delivered.png"
-    s3a_c1 = "../round3-stage3a-results/C1_duo__r3_alpha_relay__213618__FINAL.png"
-    s3a_c2 = "../round3-stage3a-results/C2_aisle__r3_alpha_relay__222940__FINAL.png"
-    s3a_c3 = "../round3-stage3a-results/C3_rooftop_railing__r3_alpha_relay__221517__FINAL.png"
-
-    html_doc = f"""<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<title>LCA × Atelier 第三轮联合调试 · 同框验收与账本报告</title>
-<style>
-  :root {{
-    --bg: #0f141c; --card: #18202c; --line: #33435a; --txt: #eef3fa; --sub: #b4c2d8;
-    --pass-bg: #132a46; --pass-bd: #58a6ff; --warn-bg: #2d2412; --warn-bd: #f2cc60;
-  }}
-  body {{ background: var(--bg); color: var(--txt); font: 15px/1.6 system-ui, "Microsoft YaHei", sans-serif; margin: 0; padding: 28px; }}
-  h1, h2, h3 {{ margin: 0 0 12px; }}
-  .wrap {{ max-width: 1480px; margin: 0 auto; }}
-  .banner {{ background: var(--pass-bg); border: 2px solid var(--pass-bd); border-radius: 10px; padding: 16px 20px; margin-bottom: 24px; }}
-  .badge {{ display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 700; font-size: 13px; margin-right: 8px; }}
-  .badge-ok {{ background: #163358; border: 2px solid #6cb6ff; color: #e6f2ff; }}
-  .badge-old {{ background: #2d2412; border: 2px dashed #f2cc60; color: #fff3cd; }}
-  .grid2 {{ display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 28px; }}
-  .grid3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-bottom: 28px; }}
-  .card {{ background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }}
-  .card img {{ width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); background: #000; display: block; margin: 10px 0; }}
-  code {{ background: #0b0f15; padding: 2px 6px; border-radius: 4px; font-size: 13px; color: #9ecbff; }}
-  ul {{ margin: 8px 0 0; padding-left: 20px; color: var(--sub); }}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <h1>LCA × Atelier 第三轮联合调试 · 阶段 3-B/3-C 同框验收页</h1>
-  <div class="banner">
-    <span class="badge badge-ok">[✓ 账本闭合通过]</span>
-    <strong>双端 SHA-256 逐字节一致 (`ledgerMatch = true`) · 未决外部动作 `unsettledActions = 0` · 相册候选 `2` 张（未自动覆盖主图） · 总开关已关闭 (`finalControlEnabled = {str(final_ctrl_enabled).lower()}`)</strong>
-    <div style="margin-top:6px;color:var(--sub)">
-      LCA 隔离书：<code>wv04b-r2b-r3b-1219</code> · Atelier 隔离库：<code>wv04b-r3-1219 (c41aaf11 / V3#e3)</code> ·
-      全库累计外部动作：{html.escape(json.dumps(state_totals, ensure_ascii=False))}
-    </div>
-  </div>
-
-  <h2>一、双程序实联交付对比：第二轮单步流 vs 第三轮复合流（V3）</h2>
-  <div class="grid2">
-    <div class="card">
-      <span class="badge badge-old">[△ 第二轮 r4 原图 · 单步流]</span><strong>过道递书 duo（第二轮 r2b-1218）</strong>
-      <img src="{r2_duo}" alt="Round 2 r4 duo">
-      <ul>
-        <li>问题记录：桃子误穿设定页左侧的<strong>浅鹅黄居家开衫</strong>（串装），且深色丝带镜像到了右耳侧。</li>
-      </ul>
-    </div>
-    <div class="card">
-      <span class="badge badge-ok">[✓ 第三轮 r4 交付 · 复合流 V3]</span><strong>过道递书 duo（主线直通 · 实耗 6 步 / 退回 4 步）</strong>
-      <img src="{r3_duo}" alt="Round 3 r4 duo">
-      <ul>
-        <li>SHA-256：<code>{matched_scenes[1]['sha256'][:24]}…</code>（2496×1664）</li>
-        <li>修复验证：未传 outfit 自动穿 <code>outing</code> 深色斗篷（零黄开衫残留）；桃子远侧黑发夹、晴汐近侧浅金发夹方位全部正确；18–19岁清爽细线淡彩与自然半额头身高差还原，加权得分 <strong>83.7</strong>。</li>
-      </ul>
-    </div>
-  </div>
-
-  <div class="grid2">
-    <div class="card">
-      <span class="badge badge-old">[○ 第二轮 r3 原图 · 单步流]</span><strong>书架够书 aisle（第二轮 r2b-1218）</strong>
-      <img src="{r2_aisle}" alt="Round 2 r3 aisle">
-      <ul>
-        <li>单张全身参考编辑：观察者不入镜成立，右后视角遮挡左前额发夹。</li>
-      </ul>
-    </div>
-    <div class="card">
-      <span class="badge badge-ok">[✓ 第三轮 r3 交付 · 复合流 V3 兜底救回]</span><strong>书架够书 aisle（冷重启自动复领入册 · 实耗 10 步）</strong>
-      <img src="{r3_aisle}" alt="Round 3 r3 aisle">
-      <ul>
-        <li>SHA-256：<code>{matched_scenes[0]['sha256'][:24]}…</code>（2496×1664）</li>
-        <li>链路验证：主线+局部返修因书架层高刻度过严被物理席拦截后，全自动触发 <code>FallbackImage</code> 重画分支交卷，且中途关闭 LCA 后冷重启零重发自动复领入册。</li>
-      </ul>
-    </div>
-  </div>
-
-  <h2>二、阶段 3-A 三大靶向痛点攻坚样张（R3-α 跨厂双棒接力）</h2>
-  <div class="grid3">
-    <div class="card">
-      <span class="badge badge-ok">[✓ C1 双人递书 · 85.35 分]</span>
-      <img src="{s3a_c1}" alt="Stage 3A C1">
-      <ul><li>补入正脸骨相锚点 + 去厚涂化，消除 25 岁成熟油画感。</li></ul>
-    </div>
-    <div class="card">
-      <span class="badge badge-ok">[✓ C2 踮脚够书 · 匀称体块版]</span>
-      <img src="{s3a_c2}" alt="Stage 3A C2">
-      <ul><li>消除侧面单薄纸片身大头感；前序探针还曾实测自动抹除书架第 3 只断手。</li></ul>
-    </div>
-    <div class="card">
-      <span class="badge badge-ok">[✓ C3 天台全身靠栏杆 · 86.85 分]</span>
-      <img src="{s3a_c3}" alt="Stage 3A C3">
-      <ul><li>四鞋实踩天台内侧方砖、背倚栏杆位于身后（零御空站栏杆外），全身景别人脸依旧清晰。</li></ul>
-    </div>
-  </div>
-</div>
-</body>
-</html>
-"""
-    (OUT_DIR / "index.html").write_text(html_doc, encoding="utf-8")
-
-    md_doc = f"""# LCA × Atelier 第三轮联合调试结果报告
-
-2026-12-19（UTC+8） · **第三轮联合调试（阶段 3-A 复合流靶向攻坚 + 阶段 3-B 双程序实联交付与冷重启复领对账 + 阶段 3-C 同框验收）全部完成通过。**
-
-- 同框视觉验收页：[index.html](../runs/round3-stage3b-results/index.html)
-- 双边核账原始回执：[audit-round3-combined.json](../runs/round3-stage3b-results/audit-round3-combined.json)
-- 22 张无字多角度切片包：[round3-dynamic-pack/index.html](../runs/round3-dynamic-pack/index.html)
-
-## 1. 双边账本核验摘要（`wv04b-r2b-r3b-1219` ↔ `wv04b-r3-1219` `V3#e3`）
-
-- **`ledgerMatch`**: `true`（双端哈希链完整，两幕交付原图 SHA-256 逐字节一致）
-- **`unsettledActions`**: `0`（全库累计动作 `{json.dumps(state_totals, ensure_ascii=False)}`；`V2` 阶段触发的 1 次 Google `IMAGE_SAFETY` 误拦截动作已按规程 `acknowledged` 核销并自动退回下游 7 个未发动作）
-- **LCA 侧状态**：`v3SubmitsRecorded = 2`，`albumCandidates = 2`（均为 `atelier-external / current-candidate`，`albumAutoDecisions = 0` 未自动篡改默认主图），`finalControlEnabled = {str(final_ctrl_enabled).lower()}`
-- **两幕实联交付**：
-  1. **`r3`（`aisle` 书架够书，单号 `{matched_scenes[0]['runId']}`）**：`2496×1664` PNG，SHA-256 `{matched_scenes[0]['sha256']}`，实耗 `10` 动作（验证了主线拒稿→自动兜底重画交付 + LCA 中途退出后冷重启自动复领入册）。
-  2. **`r4`（`duo` 过道递书，单号 `{matched_scenes[1]['runId']}`）**：`2496×1664` PNG，SHA-256 `{matched_scenes[1]['sha256']}`，实耗 `6` 动作、自动退回 `4` 个预留返修/兜底动作（彻底修复第二轮 `r4` 的桃子黄开衫串装与发夹镜像）。
-
-## 2. 留给下一轮（LCA 角色物理档案与画布连线）的三条明确输入
-
-1. **角色物理档案由 LCA 故事引擎统一维护并随协议或同步包下发**：包含角色身高（如 `161cm / 155cm`）、头身比、三维躯干厚度描述与成年大学生年龄锚点（统一使用纯美术几何措辞，规避上游 `IMAGE_SAFETY` 误判）。
-2. **兜底重画分支连线规范**：`BoundedRepair.fallbackText`（“从零重新构图 + 历史拒稿原因”）仅接入兜底第一棒 `fallback_draft`；兜底第二棒 `fallback_refine` 接常规锁脸精修模板，并在进 `FallbackImage` 前串联单席物理安检（或直接复用封装的 `CustomModule`），防止兜底第一棒出现局部肢体瑕疵漏检。
-3. **动态衣柜扩展（`world_adopted`）已就绪**：后续 LCA 故事引擎在冬季或商店生成新服装并审定为 `adopted` 后，无需重发工作流或补点单图权限即可自动启用。
-"""
-    DOC_OUT.write_text(md_doc, encoding="utf-8")
-    print(json.dumps(audit_summary, ensure_ascii=False, indent=2))
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--export", help="new folder name under runs, e.g. round3-review-01")
+    args = parser.parse_args()
+    try:
+        result = reconcile(ATELIER_HOME, LCA_DATA_ROOT, OUT_DIR, SNAPSHOT)
+        if args.export is not None:
+            require(re.fullmatch(r"round3-review-[a-zA-Z0-9_-]{1,40}", args.export), "export_name")
+            export_report(result, ROOT / "runs" / args.export)
+    except (AuditError, OSError, sqlite3.Error, ValueError, TypeError, KeyError, IndexError, struct.error) as exc:
+        code = str(exc) if isinstance(exc, AuditError) else "incomplete_evidence"
+        print(json.dumps({"ledgerMatch": False, "error": code}))
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
