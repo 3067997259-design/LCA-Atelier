@@ -1,5 +1,9 @@
 # Atelier 画室
 
+**二代画室（当前主干 v3.3.0 / `edition.p07`）**　[版本清单](atelier-edition.json) · [v3.3 操作说明](v2-p07/v2/README.md) · [Persist-07 总结](docs/atelier-v2-p07-summary.md) · [开发路线图](docs/atelier-v2-roadmap.md) · [给 LCA 的世界引擎需求参考](docs/atelier-v2-world-engine-requirements.md) · [第三轮联调结果](docs/atelier-v2-lca-round3-result.md) · [v3.1 历史说明](v2-m31/v2/README.md)
+
+## 一代画室与早期实验
+
 独立的 Windows 插画实验项目，服务于原创角色、连续场景和可编辑作品。第一阶段交付一套本地研究工具，支持只读清查、历史实验复核、ComfyUI 编解码对照、局部合成、Krita 分层往返与交互对照页。
 
 [设计与路线](docs/design.md) · [实验协议](docs/protocol.md) · [阶段验收和本机样例](docs/phase-1.md) · [软件和模型来源](docs/sources.md)

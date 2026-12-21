@@ -1,0 +1,39 @@
+{"batch":1,"steps":[["inside",["role","button","场景"]],["click",["role","button","场景"]],["wait",600]],"status":"recipe"}
+{"batch":2,"steps":[["click",["role","button","新场景 从一句话开始，逐步添加人物与场地"]],["wait",850]],"status":"recipe"}
+{"batch":3,"steps":[["inside",["role","textbox","画面描述"]],["type",["role","textbox","画面描述"],"雨停了。苇影和苇 影并肩站在云台雨棚边，朝栏杆外看。"],["wait",400],["click",["role","button","人物"]]],"status":"recipe"}
+{"batch":4,"steps":[["click",["role","button","添加人物"]]],"status":"recipe"}
+{"batch":5,"steps":[["type",["role","textbox","名称"],"苇影"],["type",["role","textbox","稳定 ID"],"wei-one"],["type",["role","spinbutton","标称身高（cm）"],"167.75"],["value",["role","spinbutton","标称身高（cm）"],"167.75"],["click",["role","button","添加"]],["wait",420]],"status":"recipe"}
+{"batch":6,"steps":[["click",["role","button","添加人物"]],["type",["role","textbox","名称"],"苇 影"],["type",["role","textbox","稳定 ID"],"wei-two"],["type",["role","spinbutton","标称身高（cm）"],"152.5"],["value",["role","spinbutton","标称身高（cm）"],"152.5"],["click",["role","button","添加"]],["wait",420],["scroll",1190,546,823],["wait",400],["click",["role","button","地点"]]],"status":"recipe"}
+{"batch":7,"steps":[["type",["role","textbox","地点"],"云台雨棚"],["choose",["role","combobox","类型"],"天台"],["type",["role","spinbutton","护栏顶高度"],"103.25"],["wait",650],["click",["role","button","标注"]],["click",["role","button","量测详情"]]],"status":"recipe"}
+{"batch":8,"steps":[["click",["role","button","关闭"]],["choose",["role","combobox","依据"],"已确认"],["wait",870],["click",["role","button","标注"]],["wait",320],["click",["role","button","量测详情"]],["wait",380]],"status":"recipe"}
+{"batch":9,"steps":[["click",["role","button","关闭"]],["type",["role","spinbutton","护栏深度"],"0"],["type",["role","spinbutton","挡台高度"],"0"],["key","Control+s"],["wait",1200],["screen","10-saved"],["must","栏顶 未知"]],"status":"recipe"}
+{"batch":10,"steps":[["choose",["role","combobox","护栏参照面"],"从挡台顶量"],["wait",450],["choose",["role","combobox","护栏参照面"],"从站立面量"],["wait",650],["click",["role","button","镜头"]]],"status":"recipe"}
+{"batch":11,"steps":[["click",["role","button","保存修订"]],["wait",850],["inside",["role","button","预演"]],["inside",["role","button","试跑此幕"]],["click",["role","button","预演"]],["wait",580]],"status":"recipe"}
+{"batch":12,"steps":[["must","仅本机 · 0 外发","r3"],["inside",["role","button","按此修订试跑"]],["click",["role","button","按此修订试跑"]],["wait",3800]],"status":"recipe"}
+{"batch":13,"steps":[["visible",["role","button","打开原镜头"]],["observe"],["screen","14-first-result"]],"status":"recipe"}
+{"batch":14,"steps":[["click",["role","button","点击放大原图"]],["wait",310],["key","Escape"],["click",["role","button","场景"]],["wait",430],["click",["role","button","镜头"]],["click","世界、分支与事件"]],"status":"recipe"}
+{"batch":15,"steps":[["scroll",1210,500,538],["wait",230],["type",["role","textbox","场景名称"],"云台雨棚"],["type",["role","textbox","世界 ID"],"campusNorth"],["key","Control+s"],["wait",1300],["screen","16-world"],["click",["role","button","标注"]],["wait",320],["click",["role","button","量测详情"]],["wait",400],["screen","17-ground"]],"status":"recipe"}
+{"batch":16,"steps":[["click",["role","button","关闭"]],["click",["role","button","地点"]],["type",["role","spinbutton","护栏顶高度"],"-12.5"],["wait",860]],"status":"recipe"}
+{"batch":17,"steps":[["click",["role","button","预演"]],["wait",980]],"status":"recipe"}
+{"batch":18,"steps":[["click",["role","button","保存修订"]],["wait",430],["screen","20-negative-save"],["must","0 至 3000"]],"status":"recipe"}
+{"batch":19,"steps":[["type",["role","spinbutton","护栏顶高度"],"114.5"],["wait",730],["click",["role","button","差异"]],["wait",410],["screen","21-difference"]],"status":"recipe"}
+{"batch":20,"steps":[["click",["role","button","关闭"]],["click",["role","button","保存修订"]],["wait",680],["click",["role","button","量测详情"]],["wait",460],["screen","22-raised"]],"status":"recipe"}
+{"batch":21,"steps":[["click",["role","button","关闭"]],["choose",["role","combobox","工作流"],"镜头 · 三席受审 · r1"],["choose",["role","combobox","模拟条件"],"兜底通过"],["click",["role","button","预演"]],["wait",900]],"status":"recipe"}
+{"batch":22,"steps":[["must","仅本机 · 0 外发"],["click",["role","button","按此修订试跑"]],["wait",3800],["visible",["role","button","打开原镜头"]],["screen","24-audit"]],"status":"recipe"}
+{"batch":23,"steps":[["scroll",1080,510,835],["wait",240],["screen","25-originals"],["click",["role","button","放大并排对照"]],["wait",360],["screen","26-compare"],["ledger","baseline"]],"status":"recipe"}
+{"batch":24,"steps":[["click",["role","button","关闭"]],["click",["nth",["role","button","换评委复评"],2]],["wait",340]],"status":"recipe"}
+{"batch":25,"steps":[["choose",["role","combobox","新评委"],"本机 · 色彩统计"],["click",["role","button","核对预演"]],["wait",720],["visible",["role","button","本机复评"]]],"status":"recipe"}
+{"batch":26,"steps":[["click",["role","button","本机复评"]],["wait",1200],["visible",["role","button","查看来源记录"]],["wait",1800]],"status":"recipe"}
+{"batch":27,"steps":[["screen","30-rereview"]],"status":"recipe"}
+{"batch":28,"steps":[["click",["role","button","查看来源记录"]],["wait",670],["click",["nth",["role","button","只改汇总"],2]],["wait",300],["type",["role","spinbutton","通过分数"],"99"],["click",["role","button","核对预演"]],["wait",600],["visible",["role","button","本机重算"]]],"status":"recipe"}
+{"batch":29,"steps":[["must","绘制 0 次 · 评审 0 次"],["click",["role","button","本机重算"]],["wait",2800],["visible",["role","button","查看来源记录"]],["screen","32-recount"],["ledger","after"],["scene-list"]],"status":"recipe"}
+{"batch":30,"steps":[["restart"]],"status":"recipe"}
+{"batch":31,"steps":[["click",["role","button","场景"]],["wait",510],["ledger","cold"]],"status":"recipe"}
+{"batch":32,"steps":[["click",["role","button","云台雨棚",true]],["wait",560],["click",["role","button","r5"]],["wait",410],["screen","34-revisions"]],"status":"recipe"}
+{"batch":33,"steps":[["click",["role","button","r4 · 云台雨棚",true]],["wait",580]],"status":"recipe"}
+{"batch":34,"steps":[["click",["role","button","已到 r5 · 刷新"]],["wait",520],["click",["role","button","地点"]],["type",["role","spinbutton","护栏顶高度"],"103.25"],["wait",700],["click",["role","button","差异"]],["wait",510]],"status":"recipe"}
+{"batch":35,"steps":[["click",["role","button","关闭"]],["click",["role","button","保存修订"]],["wait",720],["click",["role","button","量测详情"]],["wait",420],["screen","37-restored"]],"status":"recipe"}
+{"batch":36,"steps":[["click",["role","button","关闭"]],["click",["role","button","作品与记录"]],["wait",670],["click",["role","button","镜头 · 三席受审 已完成",true]],["wait",730],["click",["role","button","按最新场景另开"]],["wait",640]],"status":"recipe"}
+{"batch":37,"steps":[["click",["role","button","作品与记录"]],["wait",360],["click",["role","button","镜头 · 三席受审 已完成",true]],["wait",400],["click",["nth",["role","button","换评委复评"],0]],["wait",610],["choose",["role","combobox","新评委"],"本机 · 明暗统计"],["click",["role","button","核对预演"]],["wait",630]],"status":"recipe"}
+{"batch":38,"steps":[["visible",["role","button","本机复评"]],["must","0 外发。保留原票及原决定"],["click",["role","button","本机复评"]],["wait",3200],["screen","41-cold-rereview-result"],["ledger","rereview"]],"status":"recipe"}
+{"batch":39,"steps":[["click",["role","button","查看来源记录"]],["wait",780],["click",["role","button","打开原镜头"]],["wait",640],["screen","42-orig-r5"],["scene-read","云台雨棚",4,"frame-1"],["scene-read","云台雨棚",5,"frame-1"],["scene-read","云台雨棚",6,"frame-1"],["finish"]],"status":"recipe"}

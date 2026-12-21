@@ -1,0 +1,37 @@
+{
+  "schema": "lca.scene/1",
+  "workflow": "lca-scene",
+  "target": {
+    "workspace_id": "11111111111111111111111111111111",
+    "release": "V2",
+    "epoch": 2,
+    "mode": "local"
+  },
+  "request": "第一人称，晴汐踮脚伸手去够高处一本书。",
+  "scene": {
+    "world_id": "demo",
+    "branch_id": "main",
+    "event_id": "loopback-reach",
+    "id": "shelf-wide",
+    "revision": 1,
+    "place": "library",
+    "time": "午后",
+    "encounter": 2
+  },
+  "camera": {
+    "perspective": "first_person",
+    "observer": "taozi"
+  },
+  "characters": [
+    {
+      "id": "taozi",
+      "visible": false
+    },
+    {
+      "id": "qingxi",
+      "visible": true,
+      "action": "踮脚伸手够书",
+      "outfit": "summer"
+    }
+  ]
+}

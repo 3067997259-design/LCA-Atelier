@@ -1,0 +1,35 @@
+{
+  "format": "w1-expectations/1",
+  "E01": {
+    "after": [["copy-a","雪线","shelf-b",true],["copy-b","雪线","shelf-a",false]],
+    "relation": ["same", "different", "unknown"]
+  },
+  "E02": [
+    ["16:02","reach","library-a",null,"shelf-a",1],
+    ["16:03","take","library-a","qingxi","qingxi",2],
+    ["16:04","offer","library-a","qingxi","qingxi",2],
+    ["16:05","catch","library-a","taozi","taozi",3]
+  ],
+  "E03": [
+    ["old",1,false,"round","note-13"],
+    ["fold",2,true,"round","fold-64"],
+    ["today",2,true,"round","fold-64"],
+    ["corrected",3,false,"oval","correction-100"],
+    ["old",1,false,"round","note-13"]
+  ],
+  "E04": {"A": "absent", "B": "present", "late": "archive"},
+  "E05": {"cover_color": "unknown", "receiving_hand": "absent", "aisle_level": "conflict", "secondary_copy": "unavailable"},
+  "E06": {
+    "taozi": {"visible": ["两排书架之间"], "refs": ["portrait-q","cover"], "forbidden": ["蓝色架签","label-preview","portrait-t"]},
+    "qingxi":{"visible": ["两排书架之间","蓝色架签"], "refs": ["portrait-t","cover","label-preview"], "forbidden": ["portrait-q"]},
+    "never": ["私人便条-W1-94","leaf-mark-W1-95","照片藏字-W1-96","retired-frame"]
+  },
+  "E08": ["free", "reject", "insufficient"],
+  "E09": {
+    "off": {"submitted": 0, "accepted": [], "archived": [], "resumes": 0},
+    "immediate": {"submitted": 1, "accepted": [1], "archived": [], "resumes": 0},
+    "delayed_restart": {"submitted": 1, "accepted": [], "archived": [1], "resumes": 1}
+  },
+  "E11": {"reuse": "blocked", "proposal": "stale"},
+  "E12": {"draft": "local_distribution", "identity": "instance_not_supported", "restricted": "permission_not_supported", "ordinary": "rc1_valid", "downgrade": 0}
+}

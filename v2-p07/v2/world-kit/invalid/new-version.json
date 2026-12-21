@@ -1,0 +1,40 @@
+{
+  "format": "visual-snapshot-draft/1",
+  "snapshot_id": "snapshot-quiet-1",
+  "scope": {
+    "world": "example",
+    "branch": "main"
+  },
+  "moment": {
+    "event": "empty-01",
+    "step": 1,
+    "day": 13,
+    "local_time": "16:02",
+    "history_revision": 25
+  },
+  "scene": {
+    "id": "aisle-quiet",
+    "revision": 1,
+    "place": "library-a"
+  },
+  "view": {
+    "mode": "third_person",
+    "intent": "event"
+  },
+  "request": "午后，无人的图书馆。",
+  "entities": [
+    {
+      "id": "library-a",
+      "kind": "place",
+      "state": 2
+    }
+  ],
+  "facts": [],
+  "shot": {
+    "must_show": [],
+    "must_not_show": [],
+    "performance": [],
+    "artistic_freedom": []
+  },
+  "distribution": "local_only"
+}

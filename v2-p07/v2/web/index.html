@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="atelier-session" content="{{SESSION}}">
+  <title>Atelier 画室</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/models.css">
+  <link rel="stylesheet" href="/scene.css">
+  <link rel="stylesheet" href="/proof.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main id="splash">
+    <img src="/mark.svg" width="46" alt="">
+    <h1>Atelier 画室</h1>
+    <p id="splashText">正在打开工作区…</p>
+  </main>
+  <div id="studio" hidden>
+    <header id="header">
+      <div class="project">
+        <img src="/mark.svg" class="brand-mark" alt="画室">
+        <span class="wordmark">Atelier</span>
+        <b class="divider"></b>
+        <button id="flowsBtn" class="plain project-name" data-act="flows" title="切换或管理工作流">
+          <span id="flowName"></span><i data-icon="down"></i>
+        </button>
+        <span id="savePill" class="save-pill"></span>
+        <div class="header-undo" id="edits"></div>
+      </div>
+      <nav aria-label="工作台" id="tabs">
+        <button data-tab="canvas" class="selected"><i data-icon="canvas"></i>画布</button>
+        <button data-tab="scenes"><i data-icon="scene"></i>场景</button>
+        <button data-tab="history"><i data-icon="history"></i>作品与记录</button>
+        <button data-tab="versions"><i data-icon="branch"></i>版本</button>
+      </nav>
+      <div class="actions">
+        <button id="active" class="live-capsule" data-tab="versions" title="查看线上发布版本与回滚"></button>
+        <button class="plain" id="semanticLib" data-act="semantic-library" title="语义实体、服装版本与参考绑定">
+          <i data-icon="library"></i><span>资产库</span>
+        </button>
+        <button class="plain" id="blindLab" data-act="blind-lab" title="既有图盲评与实验对照">
+          <i data-icon="blind"></i><span>盲评</span>
+        </button>
+        <button class="plain" id="models" data-act="manage" title="服务商、模型、素材与安全阀">
+          <i data-icon="sliders"></i><span>模型</span>
+        </button>
+        <button class="soft" data-act="publish" id="publish" title="将当前工作流设为线上入口">
+          <i data-icon="publish"></i><span>发布</span>
+        </button>
+        <button class="plain icon-only" data-act="help" aria-label="快捷键与帮助" title="快捷键与帮助">
+          <i data-icon="help"></i>
+        </button>
+      </div>
+    </header>
+    <main id="workspace">
+      <div id="serviceNotice" role="alert" hidden></div>
+      <section id="canvas" aria-label="工作流画布">
+        <div id="surface" class="surface" tabindex="0" aria-label="工作流画布，双击或右键添加节点，拖入图片添加参考图。">
+          <div id="world">
+            <svg id="lines" width="1" height="1" aria-label="数据连线"></svg>
+            <div id="nodes"></div>
+          </div>
+          <div id="marquee" hidden></div>
+        </div>
+        <div id="wireBubble" hidden></div>
+        <div id="selection"></div>
+        <aside class="rail cluster" id="rail"></aside>
+        <section id="empty" class="empty" hidden>
+          <img src="/mark.svg" width="42" alt="">
+          <h2>空白画布</h2>
+          <p>按 A 添加节点，或直接拖入参考图开始创作。</p>
+          <button class="soft" data-act="add-request"><i data-icon="add"></i>添加提示词输入</button>
+        </section>
+        <aside class="cluster zoom" id="zoomTools"></aside>
+        <aside class="cluster map" id="map" title="小地图 · 点击定位视野"></aside>
+        <aside id="inspector" hidden></aside>
+        <section class="run-dock" id="promptBox" aria-label="快速运行">
+          <span id="shotPick" class="dock-input" hidden></span>
+          <button class="plain mini" data-act="context" id="contextBtn" title="场景上下文"></button>
+          <input id="request" class="dock-input" autocomplete="off" spellcheck="false" placeholder="输入画面描述（也可直接在画布节点中编辑）">
+          <button class="plain ib" data-act="write" title="展开多行编辑" aria-label="展开多行编辑"><i data-icon="expand"></i></button>
+          <div id="last" aria-live="polite"></div>
+          <button class="plain" data-act="plan" title="查看发送内容与参数"><i data-icon="eye"></i>预演</button>
+          <button class="accent" id="try" data-act="try" title="运行当前工作流 · Ctrl + Enter"><i data-icon="play"></i>运行</button>
+        </section>
+      </section>
+      <section id="scenes" class="subpage" aria-label="场景工作台" hidden></section>
+      <section id="history" class="subpage" hidden></section>
+      <section id="versions" class="subpage" hidden></section>
+    </main>
+    <aside id="popover" hidden></aside>
+  </div>
+  <dialog id="modal"></dialog>
+  <output id="toast" role="status" aria-live="polite" hidden></output>
+</body>
+</html>

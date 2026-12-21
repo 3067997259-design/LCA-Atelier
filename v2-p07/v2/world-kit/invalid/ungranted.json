@@ -1,0 +1,120 @@
+{
+  "format": "visual-snapshot-draft/0",
+  "snapshot_id": "snapshot-catch-1",
+  "scope": {
+    "world": "example",
+    "branch": "main"
+  },
+  "moment": {
+    "event": "visit-02",
+    "step": 4,
+    "day": 13,
+    "local_time": "16:05",
+    "history_revision": 28
+  },
+  "scene": {
+    "id": "aisle-catch",
+    "revision": 1,
+    "place": "library-a"
+  },
+  "view": {
+    "mode": "third_person",
+    "intent": "event"
+  },
+  "request": "桃子稳稳接住这本书，晴汐松开手。",
+  "entities": [
+    {
+      "id": "taozi",
+      "kind": "person",
+      "state": 3,
+      "visible": true
+    },
+    {
+      "id": "qingxi",
+      "kind": "person",
+      "state": 6,
+      "visible": true
+    },
+    {
+      "id": "library-a",
+      "kind": "place",
+      "state": 2
+    },
+    {
+      "id": "copy-a",
+      "kind": "book_copy",
+      "state": 3
+    }
+  ],
+  "facts": [
+    {
+      "id": "f1",
+      "subject": "taozi",
+      "property": "standing_height_cm",
+      "value": 161,
+      "basis": "profile-t-3",
+      "status": "confirmed"
+    },
+    {
+      "id": "f2",
+      "subject": "qingxi",
+      "property": "standing_height_cm",
+      "value": 155,
+      "basis": "profile-q-6",
+      "status": "confirmed"
+    },
+    {
+      "id": "f3",
+      "subject": "copy-a",
+      "property": "held_by",
+      "value": "taozi",
+      "basis": "catch-04",
+      "status": "confirmed"
+    },
+    {
+      "id": "f4",
+      "subject": "copy-a",
+      "property": "owner",
+      "value": "library-a",
+      "basis": "catalog-01",
+      "status": "confirmed"
+    },
+    {
+      "id": "f5",
+      "subject": "copy-a",
+      "property": "cover_color",
+      "status": "unknown"
+    },
+    {
+      "id": "f6",
+      "subject": "copy-a",
+      "property": "location",
+      "basis": "catch-04",
+      "status": "confirmed",
+      "value": "taozi"
+    }
+  ],
+  "shot": {
+    "must_show": [
+      "taozi",
+      "qingxi",
+      "copy-a"
+    ],
+    "must_not_show": [
+      "同一册由两人各自持有"
+    ],
+    "performance": [
+      "晴汐的手自然放下"
+    ],
+    "artistic_freedom": [
+      "镜头距离"
+    ]
+  },
+  "continuity": {
+    "previous": "snapshot-handoff-1",
+    "same_instances": [
+      "copy-a"
+    ]
+  },
+  "distribution": "external"
+}

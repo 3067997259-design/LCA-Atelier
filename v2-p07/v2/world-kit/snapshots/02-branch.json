@@ -1,0 +1,116 @@
+{
+  "format": "visual-snapshot-draft/0",
+  "snapshot_id": "snapshot-fork-take-1",
+  "scope": {
+    "world": "example",
+    "branch": "fork"
+  },
+  "moment": {
+    "event": "visit-02",
+    "step": 2,
+    "day": 13,
+    "local_time": "16:03",
+    "history_revision": 26
+  },
+  "scene": {
+    "id": "aisle-take",
+    "revision": 2,
+    "place": "library-a"
+  },
+  "view": {
+    "mode": "third_person",
+    "intent": "event"
+  },
+  "request": "晴汐已经取下这本书，一只手托住封底，手边原有的位置空了。",
+  "entities": [
+    {
+      "id": "taozi",
+      "kind": "person",
+      "state": 3,
+      "visible": true
+    },
+    {
+      "id": "qingxi",
+      "kind": "person",
+      "state": 6,
+      "visible": true
+    },
+    {
+      "id": "library-a",
+      "kind": "place",
+      "state": 2
+    },
+    {
+      "id": "copy-a",
+      "kind": "book_copy",
+      "state": 3
+    }
+  ],
+  "facts": [
+    {
+      "id": "f1",
+      "subject": "taozi",
+      "property": "standing_height_cm",
+      "value": 161,
+      "basis": "profile-t-3",
+      "status": "confirmed"
+    },
+    {
+      "id": "f2",
+      "subject": "qingxi",
+      "property": "standing_height_cm",
+      "value": 155,
+      "basis": "profile-q-6",
+      "status": "confirmed"
+    },
+    {
+      "id": "f3",
+      "subject": "copy-a",
+      "property": "held_by",
+      "value": "qingxi",
+      "basis": "take-02",
+      "status": "confirmed"
+    },
+    {
+      "id": "f4",
+      "subject": "copy-a",
+      "property": "owner",
+      "value": "library-a",
+      "basis": "catalog-01",
+      "status": "confirmed"
+    },
+    {
+      "id": "f5",
+      "subject": "copy-a",
+      "property": "cover_color",
+      "status": "confirmed",
+      "value": "赤茶",
+      "basis": "paint-fork",
+      "use": "local_only"
+    },
+    {
+      "id": "f6",
+      "subject": "copy-a",
+      "property": "location",
+      "basis": "take-02",
+      "status": "confirmed",
+      "value": "qingxi"
+    }
+  ],
+  "shot": {
+    "must_show": [
+      "qingxi",
+      "copy-a"
+    ],
+    "must_not_show": [
+      "同一册仍留在原位"
+    ],
+    "performance": [
+      "重心回落"
+    ],
+    "artistic_freedom": [
+      "机位距离"
+    ]
+  },
+  "distribution": "local_only"
+}

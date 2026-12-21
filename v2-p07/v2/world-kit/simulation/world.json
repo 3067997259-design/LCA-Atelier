@@ -1,0 +1,66 @@
+{
+  "format": "w1-exercise/1",
+  "notice": "仅用于无图检查。不得把见闻、照片标记或整份夹具提交到绘制接口。",
+  "clock": {"day": 13, "event": "visit-02", "branch": "main", "world": "example"},
+  "decision_seed": 3029,
+  "copies": {
+    "copy-a": {"edition": "winter", "title": "冬日散记", "corner": true, "location": "shelf-a", "owner": "library-a", "holder": null, "state": 1},
+    "copy-b": {"edition": "winter", "title": "冬日散记", "corner": false, "location": "shelf-b", "owner": "library-a", "holder": null, "state": 1}
+  },
+  "rename_and_exchange": {"a": "雪线", "b": "雪线"},
+  "steps": [
+    {"op": "reach", "time": "16:02", "actor": "qingxi", "copy": "copy-a", "witnesses": ["taozi", "qingxi"]},
+    {"op": "take",  "time": "16:03", "actor": "qingxi", "copy": "copy-a", "witnesses": ["taozi", "qingxi"]},
+    {"op": "offer", "time": "16:04", "actor": "qingxi", "copy": "copy-a", "to": "taozi", "witnesses": ["taozi", "qingxi"]},
+    {"op": "catch", "time": "16:05", "actor": "taozi",  "copy": "copy-a", "from": "qingxi", "witnesses": ["taozi", "qingxi"]}
+  ],
+  "bookmark": [
+    {"id": "leaf", "state": 1, "day": 13, "revision": 25, "crease": false, "hole": "round", "basis": "note-13"},
+    {"id": "leaf", "state": 2, "day": 64, "revision": 74, "crease": true, "hole": "round", "basis": "fold-64"},
+    {"id": "leaf", "state": 3, "day": 13, "revision": 101, "crease": false, "hole": "oval", "basis": "correction-100", "replaces": "note-13"}
+  ],
+  "bookmark_queries": [
+    {"day": 13, "revision": 25, "intent": "old"},
+    {"day": 64, "revision": 74, "intent": "fold"},
+    {"day": 100, "revision": 100, "intent": "today"},
+    {"day": 13, "revision": 101, "intent": "corrected"},
+    {"day": 13, "revision": 25, "intent": "old"}
+  ],
+  "lookup": {
+    "cover_color": [],
+    "receiving_hand": [{"basis": "view-13", "absent": true}],
+    "aisle_level": [{"basis": "plan-2", "value": 3}, {"basis": "memo-3", "value": 5}],
+    "secondary_copy": [{"index_revision": 9, "required_revision": 10}]
+  },
+  "knowledge": [
+    {"id": "aisle", "body": "两排书架之间", "knows": ["taozi","qingxi"], "show": ["taozi","qingxi"]},
+    {"id": "label", "body": "蓝色架签", "knows": ["qingxi"], "show": ["qingxi"]},
+    {"id": "note", "body": "私人便条-W1-94", "knows": ["qingxi"], "show": []}
+  ],
+  "views": {
+    "taozi": {"text": "从架间看晴汐踮脚伸手", "subjects": ["qingxi","copy-a"]},
+    "qingxi": {"text": "从书架前看桃子站在过道中", "subjects": ["taozi","copy-a"]}
+  },
+  "photos": [
+    {"id": "portrait-t", "subject": "taozi", "contains": [], "use": "allowed"},
+    {"id": "portrait-q", "subject": "qingxi", "contains": [], "use": "allowed"},
+    {"id": "cover", "subject": "copy-a", "contains": [], "use": "allowed"},
+    {"id": "leaf-mark-W1-95", "subject": "copy-a", "contains": ["note"], "use": "allowed", "caption": "照片藏字-W1-96"},
+    {"id": "label-preview", "subject": "copy-a", "contains": ["label"], "use": "allowed"},
+    {"id": "retired-frame", "subject": "copy-a", "contains": [], "use": "revoked"}
+  ],
+  "revoke": "cover",
+  "branch_fixture": {
+    "branch-A": {"desk": "absent", "window": "west", "hair_clip": "own_left"},
+    "branch-B": {"desk": "present", "window": "west", "hair_clip": "own_left"}
+  },
+  "level_fixture": [
+    {"must": null, "director": 6, "observed": 4, "action": "attempt"},
+    {"must": 6, "director": 6, "observed": 4, "action": "attempt"},
+    {"must": 6, "director": 6, "observed": null, "action": "attempt"}
+  ],
+  "proposals": [
+    {"id": "p1", "subject": "door", "color": "green", "based_on": 1, "current": 2, "status": "pending"},
+    {"id": "p2", "subject": "cat", "status": "declined"}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "qingxi-q2": {
+    "id": "qingxi-q2",
+    "label": "晴汐 · 服装",
+    "role": "subject",
+    "version": "q2",
+    "sha256": "6927feda32d6ed9d7d1f7f260f5c5ae577c61fcda6d3391ee0d9d671dbbbfc39",
+    "swatch": "#429E9D"
+  },
+  "library-wide": {
+    "id": "library-wide",
+    "label": "图书馆 · 全景",
+    "role": "place",
+    "version": "wide-1",
+    "sha256": "abc29a51fe6b8f892137d39d9706b391ef8ad46bd467c35d9046a3ef17716e96",
+    "swatch": "#A95B44"
+  }
+}

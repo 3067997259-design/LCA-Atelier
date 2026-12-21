@@ -1,0 +1,112 @@
+{
+  "format": "visual-snapshot-draft/0",
+  "snapshot_id": "snapshot-reach-1",
+  "scope": {
+    "world": "example",
+    "branch": "main"
+  },
+  "moment": {
+    "event": "visit-02",
+    "step": 1,
+    "day": 13,
+    "local_time": "16:02",
+    "history_revision": 25
+  },
+  "scene": {
+    "id": "aisle-reach",
+    "revision": 1,
+    "place": "library-a"
+  },
+  "view": {
+    "mode": "first_person",
+    "observer": "taozi",
+    "intent": "event"
+  },
+  "request": "沿桃子的视线，晴汐踮脚伸手去够高处一本书。书脊仍靠着书架。",
+  "entities": [
+    {
+      "id": "taozi",
+      "kind": "person",
+      "state": 3,
+      "visible": true
+    },
+    {
+      "id": "qingxi",
+      "kind": "person",
+      "state": 6,
+      "visible": true
+    },
+    {
+      "id": "library-a",
+      "kind": "place",
+      "state": 2
+    },
+    {
+      "id": "copy-a",
+      "kind": "book_copy",
+      "state": 1
+    },
+    {
+      "id": "shelf-a",
+      "kind": "place",
+      "state": 1
+    }
+  ],
+  "facts": [
+    {
+      "id": "f2",
+      "subject": "qingxi",
+      "property": "standing_height_cm",
+      "value": 155,
+      "basis": "profile-q-6",
+      "status": "confirmed"
+    },
+    {
+      "id": "f3",
+      "subject": "copy-a",
+      "property": "held_by",
+      "basis": "reach-01",
+      "status": "absent"
+    },
+    {
+      "id": "f4",
+      "subject": "copy-a",
+      "property": "owner",
+      "value": "library-a",
+      "basis": "catalog-01",
+      "status": "confirmed"
+    },
+    {
+      "id": "f5",
+      "subject": "copy-a",
+      "property": "cover_color",
+      "status": "unknown"
+    },
+    {
+      "id": "f6",
+      "subject": "copy-a",
+      "property": "location",
+      "basis": "reach-01",
+      "status": "confirmed",
+      "value": "shelf-a"
+    }
+  ],
+  "shot": {
+    "must_show": [
+      "qingxi",
+      "copy-a"
+    ],
+    "must_not_show": [
+      "桃子本人入镜",
+      "双手已捧着书"
+    ],
+    "performance": [
+      "踮脚伸手"
+    ],
+    "artistic_freedom": [
+      "书架层数",
+      "临时封面配色"
+    ]
+  },
+  "distribution": "local_only"
+}

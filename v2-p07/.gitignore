@@ -1,0 +1,13 @@
+/.local/
+/.check-*/
+/data/
+/runs/
+*.sqlite*
+*.pem
+*.dpapi
+*.key
+*.log
+*.env
+*.pfx
+__pycache__/
+*.py[cod]

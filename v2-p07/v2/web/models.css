@@ -1,0 +1,141 @@
+/* Streamlined 3-tab Provider Hub, Batch Model Picker, and Compact Preview Modal. */
+#models { gap: 6px; padding: 0 10px; height: 30px; color: var(--ink-2); font-size: 12.5px; }
+#models .ico { color: var(--cyan); }
+
+#modal.provider-manager { width: min(860px, calc(100vw - 32px)); background: var(--chrome); }
+#modal.provider-manager .modal-body { padding: 0; }
+#modal.provider-manager .modal-error { margin: 0 18px 16px; }
+
+.models-grid { display: grid; grid-template-columns: 172px minmax(0, 1fr); min-height: min(490px, 68vh); }
+.models-grid > aside {
+  display: flex; flex-direction: column; gap: 4px; padding: 14px 10px;
+  background: var(--well); border-right: 1px solid var(--stroke);
+}
+.models-grid .cfg-tab {
+  display: flex; gap: 9px; align-items: center; justify-content: flex-start;
+  padding: 9px 11px; font-size: 12.5px; border-radius: 8px; color: var(--ink-2);
+}
+.cfg-tab:hover { background: rgba(255, 255, 255, .05); color: #fff; }
+.cfg-tab.on { color: #fff; background: var(--raised); border: 1px solid var(--stroke-hi); }
+.cfg-tab.on .ico { color: var(--cta); }
+.aside-meta { margin-top: auto; padding: 10px 8px 2px; font-size: 11px; color: var(--quiet); line-height: 1.5; border-top: 1px solid var(--stroke); }
+
+.cfg-panel { min-width: 0; padding: 18px 22px 22px; max-height: min(640px, calc(100dvh - 110px)); overflow: auto; }
+.provider-title { margin-bottom: 10px; justify-content: space-between; min-height: 32px; }
+.provider-title h3 { font-size: 15px; }
+
+.cfg-list { margin-top: 12px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); }
+.cfg-item, .model-info, .out-request, .action-log {
+  min-width: 0; border: 1px solid var(--stroke); background: var(--card);
+  border-radius: 11px; padding: 13px 15px; overflow-wrap: anywhere; font-size: 12.5px;
+}
+.cfg-item, .model-info { display: flex; flex-direction: column; gap: 6px; }
+.cfg-item footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--stroke); }
+.cfg-item footer button:last-child { margin-left: auto; }
+.cfg-item code, .model-info code, .out-request code { color: var(--cyan); display: block; overflow-wrap: anywhere; font-size: 11.5px; }
+.cfg-item .inline, .action-log .inline, .out-request .inline, .summary-bar { justify-content: space-between; flex-wrap: wrap; }
+
+.model-empty {
+  display: grid; text-align: center; justify-items: center; gap: 8px; margin-top: 14px;
+  padding: 40px 16px; border-radius: 11px; border: 1px dashed var(--stroke-hi); background: rgba(255, 255, 255, .015);
+}
+.model-empty .ico { color: var(--cyan); }
+
+/* Provider quick setup & live model picker */
+#modal.provider-edit { width: min(620px, calc(100vw - 32px)); }
+#modal.outbound { width: min(640px, calc(100vw - 32px)); }
+.cfg-pair, .cfg-trio { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cfg-trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.opt-in { display: flex; align-items: center; gap: 8px; line-height: 1.5; font-size: 12.5px; margin: 10px 0; cursor: pointer; }
+.opt-in input { flex: 0 0 16px; margin: 0; }
+
+.proxy-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px; border-radius: 9px; border: 1px solid var(--stroke); background: var(--well);
+  font-size: 12px; margin: 8px 0;
+}
+.proxy-banner .ico { color: var(--cyan); }
+
+.model-picker-box {
+  margin-top: 12px; border: 1px solid var(--stroke-hi); border-radius: 10px;
+  background: var(--well); overflow: hidden;
+}
+.model-picker-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 12px; border-bottom: 1px solid var(--stroke); background: var(--card);
+}
+.model-picker-list { max-height: 240px; overflow: auto; padding: 6px; display: grid; gap: 4px; }
+.model-pick-row {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 9px;
+  padding: 7px 9px; border-radius: 7px; font-size: 12px; cursor: pointer;
+}
+.model-pick-row:hover { background: rgba(255, 255, 255, .05); }
+.model-pick-row strong { display: block; color: var(--ink); font-size: 12.5px; }
+.model-pick-row small { display: block; color: var(--muted); font-size: 11px; }
+
+.model-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.model-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+  border-radius: 7px; border: 1px solid var(--stroke); background: var(--well); font-size: 11.5px;
+}
+.model-chip code { display: inline; color: var(--ink-2); }
+
+/* Safety Valve & Quota */
+.valve-card {
+  display: grid; gap: 12px; padding: 14px 16px; border-radius: 11px;
+  border: 1px solid var(--stroke); background: var(--card); margin: 12px 0;
+}
+.provider-usage { display: flex; gap: 18px; flex-wrap: wrap; margin: 8px 0; padding: 10px 14px; }
+.quota-row {
+  display: flex; padding: 10px 8px; align-items: center; justify-content: space-between;
+  text-align: left; white-space: normal; gap: 12px; border-bottom: 1px solid var(--stroke); font-size: 12.5px;
+}
+.quota-row.jump { width: 100%; border-radius: 7px; }
+.quota-row.jump:hover { background: rgba(255, 255, 255, .05); }
+
+/* Material reference cards */
+.material-ref { display: flex; gap: 10px; align-items: center; padding: 4px 0; min-width: 0; }
+.material-ref img { width: 60px; height: 54px; object-fit: cover; background: var(--well); border-radius: 6px; border: 1px solid var(--stroke); }
+.material-ref small, .material-ref b { display: block; margin: 1px 0; }
+.picked > div { border-bottom: 1px solid var(--stroke); padding: 8px 0; }
+
+/* Compact Preview & Contract panels */
+.summary-bar { margin: 2px 0 12px; gap: 10px; }
+.out-request { margin-top: 10px; padding: 13px 15px; }
+.out-request h4 { font-size: 11.5px; color: var(--muted); margin: 10px 0 4px; }
+.out-request pre { margin: 4px 0 0; max-height: 150px; }
+.budget-list { margin-top: 12px; font-size: 12.5px; }
+.budget-list summary { color: var(--cyan); cursor: pointer; padding-block: 6px; }
+.budget-row { display: grid; grid-template-columns: 22px 68px minmax(0,1fr) auto; align-items: center;
+  border-bottom: 1px solid #ffffff10; padding: 6px 2px; line-height: 1.4; overflow-wrap: anywhere; }
+.budget-row small { display: block; color: var(--muted); font-size: 11.5px; }
+.param-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.param-sources > div { padding: 7px 9px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--well); }
+.param-sources small { display: block; font-size: 11px; color: var(--muted); }
+.param-sources strong { font-size: 12.5px; color: var(--ink); }
+
+.contract-box {
+  padding: 11px 12px; margin: 10px 0 0; border-radius: 9px;
+  border: 1px solid var(--stroke); background: var(--card); display: grid; gap: 7px; font-size: 12.5px;
+}
+.contract-box > .inline, .schema-item > .inline { justify-content: space-between; }
+.field-badges { display: grid; gap: 4px; }
+.field-badges > div { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 2px 0; }
+.field-badges b { font: 12px var(--mono); color: var(--ink); }
+.typed-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 6px; margin: 8px 0; }
+.typed-results > div { display: grid; gap: 3px; background: var(--well); border: 1px solid var(--stroke); border-radius: 7px; padding: 7px 9px; }
+.schema-item { border-radius: 10px; border: 1px solid var(--stroke); background: var(--card); padding: 11px 13px; margin: 10px 0; font-size: 12.5px; }
+.skill-content { min-height: 130px; line-height: 1.65; resize: vertical; font-size: 12.5px; }
+.action-log { margin-bottom: 10px; }
+.action-log .action-tools { justify-content: flex-start; margin-top: 8px; }
+.cfg-meta { margin: 6px 0; }
+.cfg-meta summary { font-size: 12px; color: var(--muted); padding: 3px 0; }
+.cfg-meta summary:hover { color: var(--ink); }
+.cfg-sub { display: block; line-height: 1.55; margin-top: 4px; }
+
+@media (max-width: 700px) {
+  .models-grid { display: block; }
+  .models-grid > aside { flex-direction: row; flex-wrap: wrap; padding: 8px; }
+  .aside-meta { display: none; }
+  .cfg-pair, .cfg-trio { grid-template-columns: 1fr; }
+}

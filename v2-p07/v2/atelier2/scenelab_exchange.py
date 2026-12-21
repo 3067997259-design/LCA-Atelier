@@ -1,0 +1,559 @@
+"""One-way, offline W1 draft reader and shareable, revocable local project export."""
+from __future__ import annotations
+
+from copy import deepcopy
+
+from .common import check, fail, text_value
+from .scene_contract import _ext_id
+from .scenelab_model import (CLOCK, KNOWN, STATUS, bounded_doc, integer, keys,
+                             select_shot, sequence, structure, validate, visible_ids)
+from .scenelab_samples import FORMAT
+
+DRAFT = "visual-snapshot-draft/0"
+SNAPSHOT_V2 = "visual-snapshot/2"
+_V2_ROLES = ("place", "person", "prop", "phenomenon")
+_V2_REQUIRED = "format snapshot_id scope moment scene view request entities shot distribution"
+_REQUIRED = "format snapshot_id scope moment scene view request entities facts shot distribution"
+_KINDS = ("person", "place", "book_copy", "bookmark", "rail")
+_ROLES = {"person": "人物", "place": "地点", "book_copy": "藏书", "bookmark": "书签", "rail": "护栏"}
+_PROPERTIES = {
+    "standing_height_cm": ("person",),
+    "rail_top_cm": ("rail",),
+    "held_by": ("book_copy", "bookmark"),
+    "owner": ("book_copy", "bookmark"),
+    "location": ("book_copy", "bookmark"),
+    "cover_color": ("book_copy", "bookmark"),
+}
+
+
+def _unique(raw, allowed, required, path, count=64):
+    seen = set()
+    for i, obj in enumerate(sequence(raw, count, path)):
+        p = f"{path}/{i}"
+        keys(obj, allowed, required, p)
+        key = _ext_id(obj["id"], p + "/id")
+        check(key not in seen, f"{p}/id 与先前条目重复。", "scene_duplicate")
+        seen.add(key)
+        yield obj, p
+
+
+def _read_entities(data):
+    entities = {}
+    for e, p in _unique(data, "id kind name state visible", "id kind state", "/entities"):
+        kind = e["kind"]
+        check(kind in _KINDS, f"{p}/kind 不受支持。", "snapshot_kind")
+        integer(e["state"], p + "/state")
+        if "name" in e:
+            text_value(e["name"], 96, p + "/name")
+        if kind == "person" or "visible" in e:
+            check(type(e.get("visible")) is bool, f"{p}/visible 需要布尔值。", "snapshot_visible")
+        entities[e["id"]] = e
+    return entities
+
+
+def _read_facts(data, entities):
+    normalized = []
+    confirmed = {}
+    seen = set()
+    for f, p in _unique(data, "id subject property value basis status use", "id subject property status", "/facts"):
+        target = _ext_id(f["subject"], p + "/subject")
+        check(target in entities, f"{p}/subject 缺少实体。", "snapshot_entity")
+        key = f["property"]
+        check(type(key) is str and entities[target]["kind"] in _PROPERTIES.get(key, ()),
+              f"{p}/property 无法无损映射到当前场景。", "snapshot_property")
+        check((target, key) not in seen, f"{p}/property 同一对象同一属性有多条断言。", "snapshot_conflict")
+        seen.add((target, key))
+        status = f["status"]
+        use = f.get("use", "visible")
+        check(status in STATUS and use in ("local_only", "visible"),
+              f"{p} 的状态或使用范围不受支持。", "snapshot_scope")
+        if "basis" in f:
+            text_value(f["basis"], 256, p + "/basis")
+        if status in KNOWN:
+            check("value" in f and "basis" in f, f"{p} 缺少值或来源。", "snapshot_basis")
+            v = f["value"]
+            if key in ("standing_height_cm", "rail_top_cm"):
+                check(type(v) in (int, float) and 0 < v <= 3000,
+                      f"{p}/value 需要以厘米计的正数。", "snapshot_dimension")
+            elif key in ("held_by", "owner", "location"):
+                _ext_id(v, p + "/value")
+                check(v in entities and (key != "held_by" or entities[v]["kind"] == "person"),
+                      f"{p}/value 必须指向已声明的合适实体。", "snapshot_relation")
+            else:
+                text_value(v, 96, p + "/value")
+        else:
+            check("value" not in f, f"{p}/value 不能为此状态指定值。", "snapshot_value")
+            if status == "absent":
+                check("basis" in f, f"{p}/basis 明确不存在也需要来源。", "snapshot_basis")
+        out = dict(id=f["id"], subject=target, property=key, status=status, use=use)
+        if "basis" in f:
+            out["source"] = f["basis"]
+        if "value" in f:
+            out["value"] = f["value"]
+        normalized.append(out)
+        # No derived public field, color, shape, or position may carry a private assertion.
+        if use == "visible" and status in ("confirmed", "absent", "estimated"):
+            confirmed[(target, key)] = out
+    return normalized, confirmed
+
+
+def _continuity(raw, entities):
+    keys(raw, "previous same_instances different_instances unknown_instances", "", "/continuity")
+    if "previous" in raw:
+        _ext_id(raw["previous"], "/continuity/previous")
+    relation = {}
+    for key in ("same", "different", "unknown"):
+        field = key + "_instances"
+        for i, entity_id in enumerate(sequence(raw.get(field, []), 48, "/continuity/" + field)):
+            path = f"/continuity/{field}/{i}"
+            _ext_id(entity_id, path)
+            check(entity_id in entities and entities[entity_id]["kind"] in ("book_copy", "bookmark"),
+                  f"{path} 缺少实例。", "snapshot_entity")
+            check(entity_id not in relation, f"{path} 声明了重复或相互矛盾的同册关系。", "snapshot_conflict")
+            relation[entity_id] = key
+    return relation
+
+
+def import_snapshot(src):
+    """Read one self-contained snapshot. References are inert, no previous picture is required."""
+    bounded_doc(src)
+    check(type(src) is dict and src.get("format") == DRAFT, "不支持该快照版本。", "scene_format")
+    keys(src, _REQUIRED + " continuity", _REQUIRED, "W1")
+    check(src["distribution"] == "local_only", "仅接受 local_only 的离线 W1 样例。", "scene_restricted", 403)
+    sid = _ext_id(src["snapshot_id"], "/snapshot_id")
+    scope, moment, scene, view = (src[k] for k in ("scope", "moment", "scene", "view"))
+    keys(scope, "world branch", "world branch", "/scope")
+    keys(moment, "event step day local_time history_revision", "event step day local_time history_revision", "/moment")
+    keys(scene, "id revision place", "id revision place", "/scene")
+    keys(view, "mode observer intent", "mode intent", "/view")
+    check(view["intent"] == "event" and ("observer" in view) == (view["mode"] == "first_person"),
+          "/view 仅接受事件重现，第一人称必须单独指定观察者。", "snapshot_view")
+    _ext_id(scene["id"], "/scene/id")
+    _ext_id(scene["place"], "/scene/place")
+    integer(moment["day"], "/moment/day")
+    check(type(moment["local_time"]) is str and CLOCK.fullmatch(moment["local_time"]),
+          "/moment/local_time 需要 HH:mm 时间。", "scene_time")
+    text_value(src["request"], 4096, "/request", lines=True)
+    entities = _read_entities(src["entities"])
+    selected = entities.get(scene["place"])
+    check(selected and selected["kind"] == "place", "/scene/place 需要一个已声明的地点。", "snapshot_place")
+    facts, index = _read_facts(src["facts"], entities)
+    continuity = src.get("continuity", {})
+    relation = _continuity(continuity, entities)
+    shot = src["shot"]
+    shot_keys = "must_show must_not_show performance artistic_freedom"
+    keys(shot, shot_keys + " may_occlude", shot_keys, "/shot")
+    check(continuity.get("previous") != sid, "/continuity/previous 不能指向本快照。", "snapshot_cycle")
+    source = dict(snapshot=sid, scene=scene["id"], revision=scene["revision"],
+                  historyRevision=moment["history_revision"])
+    if "previous" in continuity:
+        source["previous"] = continuity["previous"]
+    place = dict(id=selected["id"], name=selected.get("name", "现场"), kind="generic",
+                 source="W1", revision=selected["state"], status="confirmed")
+    s = dict(id=scene["id"], title=f"第 {integer(moment['step'], '/moment/step')} 步",
+             step=moment["step"], day=moment["day"], time=moment["local_time"], request=src["request"],
+             view=view["mode"], observer=view.get("observer"), cast=[], props=[], facts=facts,
+             mustShow=deepcopy(shot["must_show"]), must=[], forbid=deepcopy(shot["must_not_show"]),
+             occlude=deepcopy(shot.get("may_occlude", [])), suggestions=deepcopy(shot["artistic_freedom"]),
+             performance=deepcopy(shot["performance"]), camera={"mode": "ortho"}, overrides={}, locked=False)
+    doc = dict(format=FORMAT, title=scene["id"], world=scope["world"], branch=scope["branch"],
+               event=moment["event"], unit="cm", distribution="local_only", place=place, people=[],
+               objects=[], shots=[s], art={}, w1=source)
+
+    def confirmed(eid, prop):
+        f = index.get((eid, prop))
+        return f["value"] if f and f["status"] == "confirmed" else None
+
+    people = [e for e in entities.values() if e["kind"] == "person" and e["visible"]]
+    visible_rank = {p["id"]: i for i, p in enumerate(people)}
+    for key, e in entities.items():
+        if key == place["id"]:
+            continue
+        kind = e["kind"]
+        visible = e.get("visible", kind != "place")
+        seq = len(doc["people"] if kind == "person" else doc["objects"]) + 1
+        base = dict(id=key, name=e.get("name", _ROLES[kind] + str(seq)), source="W1",
+                    revision=e["state"], status="confirmed")
+        if kind == "person":
+            fact = index.get((key, "standing_height_cm"))
+            if fact and fact["status"] in KNOWN:
+                base.update(height=fact["value"], measurement="自然直立，不含鞋底",
+                            source=fact["source"], status=fact["status"])
+            doc["people"].append(base)
+            actor = dict(id=key, visible=visible)
+            if visible:
+                # Local layout only. These guesses never become a person's measurements.
+                actor["x"] = (2*visible_rank[key] - len(people) + 1) * 44
+            s["cast"].append(actor)
+            continue
+        base.update(kind={"place": "anchor", "book_copy": "book"}.get(kind, kind), version=e["state"])
+        prop = dict(id=key, visible=visible, version=e["state"])
+        if key in relation:
+            prop.update(identity=relation[key])
+        if kind == "rail":
+            rail = index.get((key, "rail_top_cm"))
+            if visible and rail and rail["status"] in KNOWN:
+                check("rail" not in place, "本地构图一次只能使用一处护栏。", "snapshot_rail")
+                place.update(kind="roof", rail=rail["value"], railBase="floor",
+                             status=rail["status"], source=rail["source"])
+        if kind in ("book_copy", "bookmark"):
+            holder = index.get((key, "held_by"))
+            location = confirmed(key, "location")
+            if holder and holder["status"] in ("confirmed", "absent"):
+                prop["holder"] = holder.get("value")
+                if prop["holder"]:
+                    check(not location or location == prop["holder"],
+                          "持有人与物件位置互相矛盾。", "snapshot_relation")
+            if location is not None:
+                prop["location"] = location
+            owner = confirmed(key, "owner")
+            if owner is not None:
+                base["owner"] = owner
+            color = confirmed(key, "cover_color")
+            if color is not None:
+                prop["cover"] = color
+        doc["objects"].append(base)
+        s["props"].append(prop)
+    result = validate(doc)
+    fatal = [i for i in result["issues"] if i["level"] == "error" and i["code"] != "fact_conflict"]
+    if fatal:
+        fail(fatal[0]["message"], fatal[0]["code"], path=fatal[0]["path"])
+    return doc
+
+
+def import_snapshot_v2(src):
+    """Read an open-world `visual-snapshot/2` payload (4 closed structural roles x open archetypes).
+
+    Always returns a local-only SceneLab project; importing never grants outbound send or budget rights.
+    """
+    bounded_doc(src)
+    check(type(src) is dict and src.get("format") == SNAPSHOT_V2, "不支持该快照版本。", "scene_format")
+    keys(src, _V2_REQUIRED + " facts continuity", _V2_REQUIRED, "V2")
+    check(src["distribution"] in ("local_only", "atelier_rc1_eligible"),
+          "快照分发标记不受支持。", "snapshot_scope")
+    sid = _ext_id(src["snapshot_id"], "/snapshot_id")
+    scope, moment, scene, view = (src[k] for k in ("scope", "moment", "scene", "view"))
+    keys(scope, "world branch epoch", "world branch", "/scope")
+    keys(moment, "event step day local_time history_revision", "event step day local_time history_revision", "/moment")
+    keys(scene, "id revision place weather daypart", "id revision place", "/scene")
+    keys(view, "mode observer intent", "mode intent", "/view")
+    check(view["intent"] in ("event", "memory", "preview"),
+          "/view/intent 不受支持。", "snapshot_view")
+    check(("observer" in view and view["observer"] is not None) == (view["mode"] == "first_person")
+          or (view["mode"] == "third_person" and "observer" not in view),
+          "/view 第一人称必须单独指定观察者。", "snapshot_view")
+    if view["mode"] == "first_person":
+        _ext_id(view["observer"], "/view/observer")
+    _ext_id(scene["id"], "/scene/id")
+    _ext_id(scene["place"], "/scene/place")
+    integer(moment["day"], "/moment/day")
+    integer(moment["step"], "/moment/step")
+    integer(moment["history_revision"], "/moment/history_revision")
+    integer(scene["revision"], "/scene/revision")
+    check(type(moment["local_time"]) is str and CLOCK.fullmatch(moment["local_time"]),
+          "/moment/local_time 需要 HH:mm 时间。", "scene_time")
+    text_value(src["request"], 4096, "/request", lines=True)
+
+    raw_entities = sequence(src["entities"], 64, "/entities")
+    seen_ids = set()
+    by_eid = {}
+    for i, e in enumerate(raw_entities):
+        p = f"/entities/{i}"
+        keys(e,
+             "id role archetype state name visible standingHeightCm reachCm surfaces "
+             "holder location owner onSupport opacity continuity visualTraits",
+             "id role archetype state",
+             p)
+        eid = _ext_id(e["id"], p + "/id")
+        check(eid not in seen_ids, f"{p}/id 与先前条目重复。", "scene_duplicate")
+        seen_ids.add(eid)
+        check(e["role"] in _V2_ROLES, f"{p}/role 需为 place/person/prop/phenomenon。", "snapshot_role")
+        text_value(e["archetype"], 64, p + "/archetype")
+        integer(e["state"], p + "/state")
+        if "name" in e:
+            text_value(e["name"], 96, p + "/name")
+        if "visible" in e:
+            check(type(e["visible"]) is bool, f"{p}/visible 需要布尔值。", "snapshot_visible")
+        if "standingHeightCm" in e:
+            v = e["standingHeightCm"]
+            check(type(v) in (int, float) and 10 <= v <= 450, f"{p}/standingHeightCm 数值超出范围。", "snapshot_dimension")
+        if "reachCm" in e:
+            v = e["reachCm"]
+            check(type(v) in (int, float) and 0 <= v <= 700, f"{p}/reachCm 数值超出范围。", "snapshot_dimension")
+        if "opacity" in e:
+            check(e["opacity"] in ("opaque", "open"), f"{p}/opacity 需为 opaque 或 open。", "snapshot_scope")
+        if "continuity" in e:
+            check(e["continuity"] in ("same", "different", "unknown"),
+                  f"{p}/continuity 需为 same/different/unknown。", "snapshot_continuity")
+        if "holder" in e and e["holder"] is not None:
+            _ext_id(e["holder"], p + "/holder")
+        if "owner" in e and e["owner"] is not None:
+            _ext_id(e["owner"], p + "/owner")
+        if "location" in e and e["location"] is not None:
+            text_value(e["location"], 96, p + "/location")
+        if "onSupport" in e and e["onSupport"] is not None:
+            text_value(e["onSupport"], 96, p + "/onSupport")
+        if "visualTraits" in e:
+            traits = sequence(e["visualTraits"], 16, p + "/visualTraits")
+            for ti, trait in enumerate(traits):
+                text_value(trait, 120, f"{p}/visualTraits/{ti}")
+        if "surfaces" in e:
+            check(type(e["surfaces"]) is dict and len(e["surfaces"]) <= 12,
+                  f"{p}/surfaces 应为最多 12 项的对象。", "snapshot_surface")
+            for sk, sv in e["surfaces"].items():
+                text_value(sk, 48, f"{p}/surfaces/{sk}")
+                if type(sv) in (int, float):
+                    check(0 <= sv <= 3000, f"{p}/surfaces/{sk} 超出范围。", "snapshot_dimension")
+                else:
+                    text_value(str(sv), 96, f"{p}/surfaces/{sk}")
+        by_eid[eid] = e
+
+    place_entry = by_eid.get(scene["place"])
+    check(place_entry and place_entry["role"] == "place",
+          "/scene/place 需要一个 role 为 place 的已声明实体。", "snapshot_place")
+
+    shot = src["shot"]
+    shot_keys = "must_show must_not_show performance artistic_freedom"
+    keys(shot, shot_keys + " may_occlude", shot_keys, "/shot")
+    observer = view.get("observer") if view["mode"] == "first_person" else None
+
+    place = dict(
+        id=place_entry["id"],
+        name=place_entry.get("name", place_entry["id"]),
+        kind="generic",
+        source=f"V2:{sid}",
+        revision=place_entry["state"],
+        status="confirmed",
+    )
+    surfaces = place_entry.get("surfaces") or {}
+    rail_val = surfaces.get("railingHeightCm", surfaces.get("rail_top_cm"))
+    if type(rail_val) in (int, float) and rail_val > 0:
+        place.update(kind="roof", rail=rail_val, railBase="floor")
+    if place_entry.get("visualTraits"):
+        place["appearance"] = "；".join(place_entry["visualTraits"])[:512]
+
+    must_show = [eid for eid in shot["must_show"] if eid in by_eid and eid != observer]
+    must = []
+    forbid = deepcopy(shot["must_not_show"])
+    suggestions = deepcopy(shot["artistic_freedom"])
+    if scene.get("weather"):
+        suggestions.append(f"天气：{scene['weather']}")
+    if scene.get("daypart"):
+        suggestions.append(f"时段：{scene['daypart']}")
+
+    people = []
+    objects = []
+    cast = []
+    props = []
+    visible_people = [
+        e for e in by_eid.values()
+        if e["role"] == "person" and e.get("visible", True) and e["id"] != observer
+    ]
+    visible_rank = {p["id"]: i for i, p in enumerate(visible_people)}
+
+    for eid, e in by_eid.items():
+        if eid == place["id"]:
+            continue
+        role = e["role"]
+        traits = e.get("visualTraits") or []
+        appearance = "；".join(traits)[:512] if traits else ""
+        if role == "person":
+            is_obs = observer is not None and eid == observer
+            vis = False if is_obs else bool(e.get("visible", True))
+            rec = dict(
+                id=eid,
+                name=e.get("name", eid),
+                source=f"V2:{sid}",
+                revision=e["state"],
+                status="confirmed",
+            )
+            if "standingHeightCm" in e:
+                rec.update(height=e["standingHeightCm"], measurement="自然直立，不含鞋底")
+            if "reachCm" in e:
+                rec["reach"] = e["reachCm"]
+            if appearance:
+                rec["appearance"] = appearance
+            people.append(rec)
+            actor = dict(id=eid, visible=vis)
+            if vis:
+                actor["x"] = (2 * visible_rank[eid] - len(visible_people) + 1) * 44
+            cast.append(actor)
+            continue
+
+        if role == "prop":
+            vis = bool(e.get("visible", True))
+            obj_kind = {"book_copy": "book", "bookmark": "bookmark", "rail": "rail"}.get(e["archetype"], "prop")
+            rec = dict(
+                id=eid,
+                name=e.get("name", eid),
+                kind=obj_kind,
+                model=e["archetype"],
+                source=f"V2:{sid}",
+                revision=e["state"],
+                version=e["state"],
+                status="confirmed",
+            )
+            if e.get("owner"):
+                rec["owner"] = e["owner"]
+            if e.get("opacity") == "opaque":
+                appearance = f"不透明容器；{appearance}".strip("；")[:512]
+            if appearance:
+                rec["appearance"] = appearance
+            objects.append(rec)
+            prop = dict(id=eid, visible=vis, version=e["state"])
+            if e.get("holder") and e["holder"] in by_eid and by_eid[e["holder"]]["role"] == "person":
+                prop["holder"] = e["holder"]
+            elif e.get("location"):
+                prop["location"] = e["location"]
+            elif e.get("onSupport"):
+                prop["location"] = e["onSupport"]
+            if "continuity" in e:
+                prop["identity"] = e["continuity"]
+            props.append(prop)
+            continue
+
+        if role == "phenomenon":
+            vis = bool(e.get("visible", True))
+            label = e.get("name", e["archetype"])
+            desc = f"{label}（{appearance}）" if appearance else label
+            if vis and len(must) < 32:
+                must.append(desc[:320])
+            continue
+
+        # Secondary place marker kept as non-blocking anchor
+        objects.append(dict(
+            id=eid,
+            name=e.get("name", eid),
+            kind="anchor",
+            model=e["archetype"],
+            source=f"V2:{sid}",
+            revision=e["state"],
+            version=e["state"],
+            status="confirmed",
+            **(dict(appearance=appearance) if appearance else {}),
+        ))
+        props.append(dict(id=eid, visible=bool(e.get("visible", False)), version=e["state"]))
+
+    if observer is not None and observer not in by_eid:
+        people.append(dict(id=observer, name=observer, source=f"V2:{sid}", revision=1, status="confirmed"))
+        cast.append(dict(id=observer, visible=False))
+
+    facts = []
+    if "facts" in src:
+        for i, f in enumerate(sequence(src["facts"], 64, "/facts")):
+            fp = f"/facts/{i}"
+            keys(f, "id subject property value basis status use", "id subject property status", fp)
+            _ext_id(f["id"], fp + "/id")
+            _ext_id(f["subject"], fp + "/subject")
+            if f["subject"] not in by_eid:
+                continue
+            status = f["status"]
+            use = f.get("use", "visible")
+            check(status in STATUS and use in ("local_only", "visible"),
+                  f"{fp} 状态或范围不受支持。", "snapshot_scope")
+            if use == "local_only":
+                continue
+            out = dict(id=f["id"], subject=f["subject"], property=f["property"], status=status, use="visible")
+            if "basis" in f:
+                out["source"] = str(f["basis"])[:256]
+            if "value" in f and status in KNOWN:
+                out["value"] = f["value"]
+            facts.append(out)
+
+    s = dict(
+        id=scene["id"],
+        title=f"第 {moment['step']} 步",
+        step=moment["step"],
+        day=moment["day"],
+        time=moment["local_time"],
+        request=src["request"],
+        view=view["mode"],
+        observer=observer,
+        cast=cast,
+        props=props,
+        facts=facts,
+        mustShow=must_show[:32],
+        must=must[:32],
+        forbid=forbid[:32],
+        occlude=deepcopy(shot.get("may_occlude", []))[:32],
+        suggestions=suggestions[:32],
+        performance=deepcopy(shot["performance"])[:32],
+        camera={"mode": "ortho"},
+        overrides={},
+        locked=False,
+    )
+    doc = dict(
+        format=FORMAT,
+        title=scene["id"],
+        world=scope["world"],
+        branch=scope["branch"],
+        event=moment["event"],
+        unit="cm",
+        distribution="local_only",
+        place=place,
+        people=people,
+        objects=objects,
+        shots=[s],
+        art={},
+    )
+    structure(doc)
+    result = validate(doc)
+    fatal = [i for i in result["issues"] if i["level"] == "error" and i["code"] != "fact_conflict"]
+    if fatal:
+        fail(fatal[0]["message"], fatal[0]["code"], path=fatal[0]["path"])
+    return doc
+
+
+def import_project(src):
+    """Never import local binding IDs, budgets or external capabilities."""
+    if type(src) is dict and src.get("format") == DRAFT:
+        return import_snapshot(src)
+    if type(src) is dict and src.get("format") == SNAPSHOT_V2:
+        return import_snapshot_v2(src)
+    structure(src)
+    result = deepcopy(src)
+    result["distribution"] = "local_only"
+    for row in [result["place"], *result["people"], *result["objects"]]:
+        row.pop("slot", None)
+    return result
+
+
+def export_project(doc, shot=None):
+    """Portable local copy. Use a signed full backup to preserve private notes and dormant profiles.
+
+    Invisible participants retain opaque identity only. A profile visible in a
+    different frame remains available in the multi-frame file, never in a solo
+    export of the hidden frame. This exchange format is not a provider input.
+    """
+    structure(doc)
+    result = deepcopy(doc)
+    result["distribution"] = "local_only"
+    if shot is not None:
+        s = select_shot(result, shot)
+        result["shots"] = [s]
+        s.pop("previous", None)
+    visible, referenced = set(), set()
+    for s in result["shots"]:
+        active = visible_ids(result, s)
+        visible.update(active)
+        for key in ("cast", "props"):
+            referenced.update(item["id"] for item in s[key])
+            s[key] = [item if item["id"] in active else dict(id=item["id"], visible=False)
+                      for item in s[key]]
+        if "facts" in s:
+            s["facts"] = [f for f in s["facts"] if f.get("use", "visible") == "visible"
+                          and f["subject"] in active]
+            for fact in s["facts"]:
+                if fact["property"] in ("held_by", "location", "owner") and type(fact.get("value")) is str:
+                    referenced.add(fact["value"])
+    result["place"].pop("slot", None)
+    for key in ("people", "objects"):
+        if shot is not None:
+            result[key] = [row for row in result[key] if row["id"] in referenced]
+        for row in result[key]:
+            row.pop("slot", None)
+            if row["id"] not in visible:
+                opaque = {k: row[k] for k in ("id", "kind") if k in row}
+                row.clear()
+                row.update(opaque, name="")
+    return structure(result)

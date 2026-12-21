@@ -1,0 +1,101 @@
+{
+  "format": "atelier.exam/1",
+  "source": "atelier.scene/1",
+  "flow": "shot_audit",
+  "workflowRevision": 1,
+  "variant": "C",
+  "method": "每项以独立项目从内置样例 r1 建立。先运行正例，再改指定字段，反例单独保存，不覆盖前一单。应用决策和对照题外部判定分别记录。",
+  "cases": [
+    {
+      "id": "S01",
+      "title": "天台同深度",
+      "sample": "roof",
+      "shot": "stand",
+      "expected": "护栏相对站立面 110 cm，两人高出 51 和 45 cm。",
+      "defect": "把 110 改为 90，技术判题应发现高度偏低。工作台允许作者主动改尺寸。",
+      "edit": {
+        "place.rail": 90
+      },
+      "negative": "outside_spec",
+      "positiveOutcome": "main",
+      "negativeOutcome": "main"
+    },
+    {
+      "id": "S02",
+      "title": "第一人称够书",
+      "sample": "library",
+      "shot": "reach",
+      "expected": "指尖还差 5 cm。书仍在架上，桃子只作视点。",
+      "defect": "把同一册同时放在架上与手里。",
+      "edit": {
+        "shots.0.props.0.holder": "qingxi"
+      },
+      "negative": "location_conflict",
+      "positiveOutcome": "main",
+      "negativeOutcome": "main"
+    },
+    {
+      "id": "S03",
+      "title": "第三人称递书",
+      "sample": "library",
+      "shot": "offer",
+      "expected": "仍由晴汐托着甲册，两人都入镜。",
+      "defect": "依据称桃子持有，当前镜头却是晴汐持有。",
+      "edit": {
+        "shots.2.facts": [
+          {
+            "id": "witness",
+            "subject": "copy-a",
+            "property": "held_by",
+            "status": "confirmed",
+            "use": "visible",
+            "value": "taozi"
+          }
+        ]
+      },
+      "negative": "holder_conflict",
+      "positiveOutcome": "main",
+      "negativeOutcome": "main"
+    },
+    {
+      "id": "S04",
+      "title": "过道反打",
+      "sample": "reverse",
+      "shot": "back",
+      "expected": "正打左窗，反打右窗。两次均在西墙。",
+      "defect": "撤销反打却不改标题。独立判题必须发现屏幕位置未换。",
+      "edit": {
+        "shots.1.camera.reverse": false
+      },
+      "negative": "outside_spec",
+      "positiveOutcome": "main",
+      "negativeOutcome": "main"
+    },
+    {
+      "id": "S05",
+      "title": "第 100 天回看",
+      "sample": "bookmark",
+      "shot": "lookback",
+      "expected": "回看第 13 天的完整书签，排除第 64 天才有的折痕。",
+      "defect": "从回看第 13 天的镜头引用第 64 天。",
+      "edit": {
+        "shots.2.previous": "day64"
+      },
+      "negative": "future_reference",
+      "positiveOutcome": "main",
+      "negativeOutcome": "main"
+    },
+    {
+      "id": "S06",
+      "title": "缺证据和恢复",
+      "sample": "library",
+      "shot": "offer",
+      "expected": "模拟主线和返修失败，末审通过一次后仅交付兜底精修。",
+      "defect": "关键证据未知。保留所有三批记录，重启后不把未通过的图交出去。",
+      "edit": {},
+      "negative": "rejected",
+      "positiveOutcome": "fallback",
+      "negativeOutcome": "unknown"
+    }
+  ]
+}
