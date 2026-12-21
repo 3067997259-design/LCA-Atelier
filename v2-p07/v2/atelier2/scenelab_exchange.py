@@ -221,6 +221,90 @@ def import_snapshot(src):
     return doc
 
 
+def _format_visual_identity_anchor(name, anchor, path):
+    """Validate and translate an Entelecheia `VisualIdentityAnchor` into geometric appearance + must/forbid rules."""
+    check(type(anchor) is dict, f"{path} 须为对象。", "snapshot_anchor")
+    keys(
+        anchor,
+        "facialBoneAndFeatures somaticAndPose layeredAttireAndValueBlock antiClicheForbid modernSliceOfLifeTag",
+        "facialBoneAndFeatures somaticAndPose layeredAttireAndValueBlock",
+        path,
+    )
+    facial = anchor["facialBoneAndFeatures"]
+    somatic = anchor["somaticAndPose"]
+    attire = anchor["layeredAttireAndValueBlock"]
+    check(type(facial) is dict and type(somatic) is dict and type(attire) is dict,
+          f"{path} 须包含骨相、体态与衣着三组对象。", "snapshot_anchor")
+
+    keys(
+        facial,
+        "jawContour jawDescription browEyeSlope browEyeDescription skinAndLocalMark hairStyleCategory hairFunctionalReason",
+        "jawDescription browEyeDescription skinAndLocalMark hairFunctionalReason",
+        path + "/facialBoneAndFeatures",
+    )
+    keys(
+        somatic,
+        "standingHeightCm heightBucket buildArchetype buildDescription staticWeightBias handHabit recommendedPoseArchetype",
+        "standingHeightCm buildDescription staticWeightBias handHabit",
+        path + "/somaticAndPose",
+    )
+    keys(
+        attire,
+        "silhouetteGeometry outerLayer midOrBaseLayer footwearAndLower weatheredMarks luminancePattern luminanceDescription groundedCostumeNote",
+        "outerLayer midOrBaseLayer footwearAndLower luminanceDescription",
+        path + "/layeredAttireAndValueBlock",
+    )
+
+    jaw = text_value(facial["jawDescription"], 160, path + "/facialBoneAndFeatures/jawDescription")
+    brow = text_value(facial["browEyeDescription"], 160, path + "/facialBoneAndFeatures/browEyeDescription")
+    mark = text_value(facial["skinAndLocalMark"], 160, path + "/facialBoneAndFeatures/skinAndLocalMark")
+    hair = text_value(facial["hairFunctionalReason"], 160, path + "/facialBoneAndFeatures/hairFunctionalReason")
+
+    h_cm = somatic["standingHeightCm"]
+    check(type(h_cm) in (int, float) and 10 <= h_cm <= 450,
+          f"{path}/somaticAndPose/standingHeightCm 超出范围。", "snapshot_dimension")
+    build = text_value(somatic["buildDescription"], 160, path + "/somaticAndPose/buildDescription")
+    weight = text_value(somatic["staticWeightBias"], 200, path + "/somaticAndPose/staticWeightBias")
+    hand = text_value(somatic["handHabit"], 160, path + "/somaticAndPose/handHabit")
+    pose_code = somatic.get("recommendedPoseArchetype")
+    if pose_code is not None:
+        pose_code = text_value(pose_code, 16, path + "/somaticAndPose/recommendedPoseArchetype")
+
+    outer = text_value(attire["outerLayer"], 160, path + "/layeredAttireAndValueBlock/outerLayer")
+    mid = text_value(attire["midOrBaseLayer"], 160, path + "/layeredAttireAndValueBlock/midOrBaseLayer")
+    lower = text_value(attire["footwearAndLower"], 160, path + "/layeredAttireAndValueBlock/footwearAndLower")
+    lum = text_value(attire["luminanceDescription"], 180, path + "/layeredAttireAndValueBlock/luminanceDescription")
+    marks = []
+    if "weatheredMarks" in attire and attire["weatheredMarks"] is not None:
+        for mi, m in enumerate(sequence(attire["weatheredMarks"], 12, path + "/layeredAttireAndValueBlock/weatheredMarks")):
+            marks.append(text_value(m, 96, f"{path}/layeredAttireAndValueBlock/weatheredMarks/{mi}"))
+    costume_note = attire.get("groundedCostumeNote")
+    if costume_note is not None:
+        costume_note = text_value(costume_note, 200, path + "/layeredAttireAndValueBlock/groundedCostumeNote", empty=True)
+
+    anti_forbid = []
+    if "antiClicheForbid" in anchor and anchor["antiClicheForbid"] is not None:
+        for fi, item in enumerate(sequence(anchor["antiClicheForbid"], 16, path + "/antiClicheForbid")):
+            anti_forbid.append(text_value(item, 160, f"{path}/antiClicheForbid/{fi}"))
+
+    pose_suffix = f"（姿态原语{pose_code}）" if pose_code else ""
+    marks_text = f"；生活旧化：{'、'.join(marks)}" if marks else ""
+    must_rules = [
+        f"{name}骨相五官：{jaw}；{brow}；细节：{mark}；发型：{hair}"[:320],
+        f"{name}体格重心{pose_suffix}：{build}；{weight}；手部：{hand}"[:320],
+        f"{name}衣着与明度：外层{outer}，内搭{mid}，下装{lower}{marks_text}；明度：{lum}"[:320],
+        (f"{name}现代日常番自洽语境：{costume_note}" if costume_note
+         else f"{name}现代沿海大学城日常番写实语境（无超自然光效与跨题材奇幻背景）")[:320],
+    ]
+    appearance = f"骨相：{jaw}、{brow}；发型：{hair}；体态：{build}；衣着：{outer}/{mid}/{lower}；明度：{lum}"[:512]
+    return dict(
+        height_cm=h_cm,
+        appearance=appearance,
+        must=must_rules,
+        forbid=anti_forbid,
+    )
+
+
 def import_snapshot_v2(src):
     """Read an open-world `visual-snapshot/2` payload (4 closed structural roles x open archetypes).
 
@@ -261,7 +345,7 @@ def import_snapshot_v2(src):
         p = f"/entities/{i}"
         keys(e,
              "id role archetype state name visible standingHeightCm reachCm surfaces "
-             "holder location owner onSupport opacity continuity visualTraits",
+             "holder location owner onSupport opacity continuity visualTraits visualIdentityAnchor",
              "id role archetype state",
              p)
         eid = _ext_id(e["id"], p + "/id")
@@ -297,6 +381,9 @@ def import_snapshot_v2(src):
             traits = sequence(e["visualTraits"], 16, p + "/visualTraits")
             for ti, trait in enumerate(traits):
                 text_value(trait, 120, f"{p}/visualTraits/{ti}")
+        if "visualIdentityAnchor" in e and e["visualIdentityAnchor"] is not None:
+            check(e["role"] == "person", f"{p}/visualIdentityAnchor 仅允许绑定在 person 角色上。", "snapshot_anchor")
+            _format_visual_identity_anchor(e.get("name", eid), e["visualIdentityAnchor"], p + "/visualIdentityAnchor")
         if "surfaces" in e:
             check(type(e["surfaces"]) is dict and len(e["surfaces"]) <= 12,
                   f"{p}/surfaces 应为最多 12 项的对象。", "snapshot_surface")
@@ -314,7 +401,7 @@ def import_snapshot_v2(src):
 
     shot = src["shot"]
     shot_keys = "must_show must_not_show performance artistic_freedom"
-    keys(shot, shot_keys + " may_occlude", shot_keys, "/shot")
+    keys(shot, shot_keys + " may_occlude must_constraints", shot_keys, "/shot")
     observer = view.get("observer") if view["mode"] == "first_person" else None
 
     place = dict(
@@ -332,7 +419,27 @@ def import_snapshot_v2(src):
 
     must_show = [eid for eid in shot["must_show"] if eid in by_eid and eid != observer]
     must = []
-    forbid = deepcopy(shot["must_not_show"])
+    seen_must = set()
+
+    def _add_must(line):
+        clean = str(line).strip()[:320]
+        if clean and clean not in seen_must and len(must) < 32:
+            seen_must.add(clean)
+            must.append(clean)
+
+    forbid = []
+    seen_forbid = set()
+
+    def _add_forbid(line):
+        clean = str(line).strip()[:320]
+        if clean and clean not in seen_forbid and len(forbid) < 32:
+            seen_forbid.add(clean)
+            forbid.append(clean)
+
+    for item in shot["must_not_show"]:
+        _add_forbid(text_value(item, 320, "/shot/must_not_show"))
+    for mi, item in enumerate(sequence(shot.get("must_constraints", []), 32, "/shot/must_constraints")):
+        _add_must(text_value(item, 320, f"/shot/must_constraints/{mi}"))
     suggestions = deepcopy(shot["artistic_freedom"])
     if place_entry.get("visualTraits"):
         suggestions.append(f"地点外观：{'；'.join(place_entry['visualTraits'])}"[:320])
@@ -371,7 +478,22 @@ def import_snapshot_v2(src):
                 rec.update(height=e["standingHeightCm"], measurement="自然直立，不含鞋底")
             if "reachCm" in e:
                 rec["reach"] = e["reachCm"]
-            if appearance:
+            if e.get("visualIdentityAnchor"):
+                anchor_compiled = _format_visual_identity_anchor(
+                    rec["name"], e["visualIdentityAnchor"], f"/entities/{eid}/visualIdentityAnchor"
+                )
+                if "height" not in rec:
+                    rec.update(height=anchor_compiled["height_cm"], measurement="自然直立，不含鞋底")
+                combined_app = (
+                    f"{appearance}；{anchor_compiled['appearance']}" if appearance else anchor_compiled["appearance"]
+                )[:512]
+                rec["appearance"] = combined_app
+                if vis:
+                    for rule in anchor_compiled["must"]:
+                        _add_must(rule)
+                    for item in anchor_compiled["forbid"]:
+                        _add_forbid(item)
+            elif appearance:
                 rec["appearance"] = appearance
             people.append(rec)
             actor = dict(id=eid, visible=vis)
@@ -416,8 +538,8 @@ def import_snapshot_v2(src):
             vis = bool(e.get("visible", True))
             label = e.get("name", e["archetype"])
             desc = f"{label}（{appearance}）" if appearance else label
-            if vis and len(must) < 32:
-                must.append(desc[:320])
+            if vis:
+                _add_must(desc)
             continue
 
         # Secondary place marker kept as non-blocking anchor
