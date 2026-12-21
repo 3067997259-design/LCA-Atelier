@@ -331,6 +331,7 @@ def import_snapshot_v2(src):
         place.update(kind="roof", rail=rail_val, railBase="floor")
 
     must_show = [eid for eid in shot["must_show"] if eid in by_eid and eid != observer]
+    required_phenomena = []
     must = []
     forbid = deepcopy(shot["must_not_show"])
     suggestions = deepcopy(shot["artistic_freedom"])
@@ -416,7 +417,11 @@ def import_snapshot_v2(src):
             vis = bool(e.get("visible", True))
             label = e.get("name", e["archetype"])
             desc = f"{label}（{appearance}）" if appearance else label
-            if vis and len(must) < 32:
+            if eid in must_show:
+                check(vis, "必画现象不可见。", "must_hidden")
+                must_show = [key for key in must_show if key != eid]
+                required_phenomena.append(desc[:320])
+            elif vis and len(must) < 32:
                 must.append(desc[:320])
             continue
 
@@ -460,6 +465,7 @@ def import_snapshot_v2(src):
                 out["value"] = f["value"]
             facts.append(out)
 
+    check(len(required_phenomena) <= 32, "必画现象超过 32 项。", "scene_limit")
     s = dict(
         id=scene["id"],
         title=f"第 {moment['step']} 步",
@@ -473,7 +479,7 @@ def import_snapshot_v2(src):
         props=props,
         facts=facts,
         mustShow=must_show[:32],
-        must=must[:32],
+        must=(required_phenomena + must)[:32],
         forbid=forbid[:32],
         occlude=deepcopy(shot.get("may_occlude", []))[:32],
         suggestions=suggestions[:32],
