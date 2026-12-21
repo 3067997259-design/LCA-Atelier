@@ -109,6 +109,24 @@ class TestSnapshotV2Import(unittest.TestCase):
         self.assertEqual(bag["model"], "paper_bag")
         self.assertIn("不透明容器", bag["appearance"])
 
+    def test_required_visible_phenomenon_becomes_text_constraint(self):
+        src = _hanaikada_qingxi_v2()
+        raft_id = "petal_raft_slow_bend"
+        src["shot"]["must_show"].append(raft_id)
+        shot = import_snapshot_v2(src)["shots"][0]
+        self.assertNotIn(raft_id, shot["mustShow"])
+        self.assertIn("paper-bag", shot["mustShow"])
+        self.assertTrue(any("花筏" in item for item in shot["must"]))
+
+    def test_required_hidden_phenomenon_still_rejected(self):
+        src = _hanaikada_qingxi_v2()
+        raft = src["entities"][-1]
+        raft["visible"] = False
+        src["shot"]["must_show"].append(raft["id"])
+        with self.assertRaises(Fault) as ctx:
+            import_snapshot_v2(src)
+        self.assertEqual(ctx.exception.code, "must_hidden")
+
     def test_imports_open_world_archetypes_without_enum_changes(self):
         src = _hanaikada_qingxi_v2()
         src["view"] = {"mode": "third_person", "intent": "event"}
