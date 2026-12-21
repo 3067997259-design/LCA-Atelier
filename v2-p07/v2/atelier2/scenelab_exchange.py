@@ -329,13 +329,13 @@ def import_snapshot_v2(src):
     rail_val = surfaces.get("railingHeightCm", surfaces.get("rail_top_cm"))
     if type(rail_val) in (int, float) and rail_val > 0:
         place.update(kind="roof", rail=rail_val, railBase="floor")
-    if place_entry.get("visualTraits"):
-        place["appearance"] = "；".join(place_entry["visualTraits"])[:512]
 
     must_show = [eid for eid in shot["must_show"] if eid in by_eid and eid != observer]
     must = []
     forbid = deepcopy(shot["must_not_show"])
     suggestions = deepcopy(shot["artistic_freedom"])
+    if place_entry.get("visualTraits"):
+        suggestions.append(f"地点外观：{'；'.join(place_entry['visualTraits'])}"[:320])
     if scene.get("weather"):
         suggestions.append(f"天气：{scene['weather']}")
     if scene.get("daypart"):
