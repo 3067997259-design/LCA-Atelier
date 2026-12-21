@@ -754,14 +754,15 @@ class SemanticLibrary:
             "source": "debut_solidified",
             "enabled": True,
         }
+        scope_hash = digest([world_id, branch_id, external_id])[:12]
         if existing is not None:
             entity_payload["id"] = existing["id"]
             entity_payload["rev"] = existing["rev"]
         elif params.get("entity_id"):
             entity_payload["id"] = params["entity_id"]
         else:
-            safe_ext = re.sub(r"[^A-Za-z0-9_-]+", "_", external_id)[:28] or uid()[:8]
-            entity_payload["id"] = f"char_{safe_ext}"
+            safe_ext = re.sub(r"[^A-Za-z0-9_-]+", "_", external_id).strip("_-")[:18] or "actor"
+            entity_payload["id"] = f"char_{safe_ext}_{scope_hash}"
 
         entity = self.save_entity(entity_payload)
 
@@ -777,13 +778,18 @@ class SemanticLibrary:
             )
             snapshot = run["bundle"]["lock"].get("scene", {}).get("snapshot", {})
             public_scene = run["body"].get("scene", {})
-            run_scope = snapshot.get("world") or public_scene.get("world_id")
+            snap_v2 = run["body"].get("snapshot", {}) if isinstance(run["body"].get("snapshot"), dict) else {}
+            run_scope = (
+                snapshot.get("world")
+                or public_scene.get("world_id")
+                or (snap_v2.get("scope") or {}).get("world")
+            )
             if run_scope:
                 check(run_scope == world_id, "定妆图只可固化到原镜头所在世界。", "scene_scope", 409)
             raw = self.archive.data(run["result"]["image"])
             import base64
             mat = self.providers.import_material({
-                "id": params.get("material_id") or f"debut_{entity['id']}_{run['id'][:8]}"[:48],
+                "id": params.get("material_id") or f"debut_{scope_hash}_{run['id'][:8]}"[:48],
                 "label": params.get("label") or f"{name} · 首图定妆参考卡",
                 "purpose": purpose,
                 "data": base64.b64encode(raw).decode("ascii"),
@@ -791,7 +797,7 @@ class SemanticLibrary:
             source_run_id = run["id"]
         elif params.get("image_data"):
             mat = self.providers.import_material({
-                "id": params.get("material_id") or f"debut_{entity['id']}_{uid()[:6]}"[:48],
+                "id": params.get("material_id") or f"debut_{scope_hash}_{uid()[:6]}"[:48],
                 "label": params.get("label") or f"{name} · 首图定妆参考卡",
                 "purpose": purpose,
                 "data": params["image_data"],
@@ -1441,9 +1447,24 @@ def resolve_scene(
     consents: dict[str, dict] = scope.get("consents", {})
 
     request_text: str = body.get("request", "")
-    is_structured = body.get("schema") == SCENE_SCHEMA
+    is_snapshot_v2 = body.get("schema") == "visual-snapshot/2"
+    is_structured = body.get("schema") == SCENE_SCHEMA or is_snapshot_v2
+    compiled_v2: dict | None = None
 
-    if is_structured:
+    if is_snapshot_v2:
+        from .scene_contract import project_snapshot_v2_order
+        projected_v2 = project_snapshot_v2_order(body)
+        compiled_v2 = projected_v2["compiled"]
+        request_text = compiled_v2["draw"]
+        world_id = projected_v2["world_id"]
+        branch_id = projected_v2["branch_id"]
+        cam = projected_v2["camera"]
+        perspective = cam["perspective"]
+        observer_ext = cam.get("observer")
+        place_ext = projected_v2["place"]
+        scene_time = projected_v2["time"]
+        chars = projected_v2["characters"]
+    elif body.get("schema") == SCENE_SCHEMA:
         sc = body["scene"]
         cam = body["camera"]
         chars = body["characters"]
@@ -2254,6 +2275,14 @@ def resolve_scene(
         "shotText": shot_text,
         "blocking": blocking,
     })
+    if compiled_v2 is not None:
+        out["compiledSnapshotV2"] = {
+            "director": compiled_v2["director"],
+            "draw": compiled_v2["draw"],
+            "judge": compiled_v2["judge"],
+            "checks": compiled_v2["checks"],
+            "digest": compiled_v2["digest"],
+        }
     return out
 
 

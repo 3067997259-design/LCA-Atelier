@@ -65,9 +65,12 @@ PUBLIC_ERRORS = {
     "budget": "画室授权额度不足。",
     "unauthorized": "请核对本机调用身份。",
     "forbidden": "该身份没有访问权限。",
-    "file_missing": "原件缺失，请核对记录与备份。",
-    "file_mismatch": "原件摘要不符，请核对备份。",
-    "intake": "受理状态待核对。",
+    "file_missing": "原件缺失，请查阅记录与备份。",
+    "file_mismatch": "原件摘要不符，请查阅备份。",
+    "intake": "受理状态待确认。",
+    "not_adopted": "候选图未由用户确认采纳，拒绝固化为定妆参考卡。",
+    "candidate_mismatch": "候选图摘要或运行号与交付原件不一致。",
+    "scene_scope": "世界、分支或出场角色与原交付运行不匹配。",
 }
 
 
@@ -220,6 +223,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(code, result)
             if post and path == "/v1/renders/lookup":
                 return self.reply(200, app.lookup(self._header("Idempotency-Key"), self._body()))
+            if post and (m := re.fullmatch(r"/v1/renders/([0-9a-f]{32})/adopt-debut", path)):
+                return self.reply(200, app.adopt_debut(self._body(), run_id=m[1]))
             if not post and (m := re.fullmatch(r"/v1/renders/([0-9a-f]{32})(/image)?", path)):
                 if m[2]:
                     return self.reply(200, app.image(m[1], public=True), "image/png")

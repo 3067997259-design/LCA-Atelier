@@ -455,8 +455,8 @@ class Journal:
                   "保留了旧版本记录。新请求需要先在新版重新校验并发布。", "legacy_release", 409)
             info = graph.describe_graph(bundle["graph"])
             live_mode = "external" if (info["hasExternalBranch"] or bool(bundle["lock"].get("providers"))) else "local"
-            if body.get("schema") == SCENE_SCHEMA:
-                check(info["supportsScene"], "当前发布版本不支持 lca.scene/1 场景请求。", "schema_unavailable", 409)
+            if body.get("schema") in (SCENE_SCHEMA, "visual-snapshot/2"):
+                check(info["supportsScene"], "已发布版本不支持结构化场景请求。", "schema_unavailable", 409)
                 expected_target = {
                     "workspace_id": self.workspace_id,
                     "release": release,

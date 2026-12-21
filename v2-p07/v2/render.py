@@ -22,6 +22,8 @@ RENDER = "/v1/renders"
 CAPS = "/v1/capabilities"
 LOOKUP = "/v1/renders/lookup"
 SCENE_SCHEMA = "lca.scene/1"
+SNAPSHOT_V2_SCHEMA = "visual-snapshot/2"
+STRUCTURED_SCHEMAS = (SCENE_SCHEMA, SNAPSHOT_V2_SCHEMA)
 JOB = re.compile(r"[0-9a-f]{32}")
 KEY = re.compile(r"[a-zA-Z0-9._:-]{1,96}")
 EXT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,95}")
@@ -63,8 +65,11 @@ REASONS = {
     "dependency": "发布依赖已变化。请在画室运行诊断。",
     "material_missing": "缺少精确参考，已停止。请在画室查看运行记录。",
     "asset_version": "指定参考版本不可用，请核对上下文。",
-    "asset_role": "场景或人物与允许的参考不符，请核对上下文。",
-    "intake": "受理状态待核对，请保留原键与原正文，切勿换键补投。",
+    "asset_role": "场景或人物与允许的参考不符，请检查上下文。",
+    "intake": "受理状态待确认，请保留原键与原正文，切勿换键补投。",
+    "not_adopted": "候选图未由用户确认采纳，拒绝固化定妆参考卡。",
+    "candidate_mismatch": "候选图摘要或运行号与已交付原图不一致。",
+    "scene_scope": "世界、分支或出场角色与原交付运行不匹配。",
 }
 
 
@@ -234,7 +239,9 @@ class Client:
         try:
             headers = {"Authorization": b"Bearer " + self._token, "Connection": "close"}
             if body is not None:
-                headers.update({"Content-Type": "application/json", "Idempotency-Key": key})
+                headers["Content-Type"] = "application/json"
+                if key is not None:
+                    headers["Idempotency-Key"] = key
             conn.sock.settimeout(remaining(self.deadline))
             conn.request("POST" if body is not None else "GET", path, body, headers)
             status, mime, data = read_response(conn, self.deadline, image=image)
@@ -326,7 +333,7 @@ def check_job(job, receipt, *, expected_scene=False, expected_target=None):
             raise Problem(7, "job", "delivered 回执缺少有效的尺寸、字节数或 SHA-256。")
     if expected_scene or "schema" in job:
         try:
-            if job.get("schema") != SCENE_SCHEMA:
+            if job.get("schema") not in STRUCTURED_SCHEMAS:
                 raise ValueError
             check_target_obj(job.get("target"))
             if job["target"]["release"] != release:
@@ -476,6 +483,19 @@ def _validate_scene_payload(payload):
         raise ValueError("perspective")
 
 
+def _validate_snapshot_v2_envelope(payload):
+    if payload.get("schema") != SNAPSHOT_V2_SCHEMA:
+        raise ValueError("unsupported_schema")
+    if set(payload) != {"schema", "workflow", "target", "snapshot"}:
+        raise ValueError("bad_fields")
+    if payload.get("workflow") != "lca-scene":
+        raise ValueError("workflow")
+    check_target_obj(payload["target"])
+    snap = payload.get("snapshot")
+    if type(snap) is not dict or snap.get("format") != SNAPSHOT_V2_SCHEMA:
+        raise ValueError("snapshot")
+
+
 def read_body(args, *, raw_passthrough=False):
     try:
         if args.body_stdin:
@@ -489,8 +509,11 @@ def read_body(args, *, raw_passthrough=False):
             payload["request"] = payload["request"].replace("\r\n", "\n")
         if "schema" in payload:
             if not raw_passthrough:
-                _validate_scene_payload(payload)
-            is_scene = payload.get("schema") == SCENE_SCHEMA
+                if payload.get("schema") == SNAPSHOT_V2_SCHEMA:
+                    _validate_snapshot_v2_envelope(payload)
+                else:
+                    _validate_scene_payload(payload)
+            is_scene = payload.get("schema") in STRUCTURED_SCHEMAS
             target = payload.get("target") if is_scene else None
         else:
             is_scene, target = False, None
@@ -545,10 +568,35 @@ def run(args, receipt):
         raise Problem(2, "timeout_range", "--timeout 应大于 0 秒且不超过 3600 秒。")
     home = home_dir()
 
+    if args.adopt_debut is not None:
+        if (not args.body_stdin or not JOB.fullmatch(args.adopt_debut) or args.lookup
+                or args.submit_only or args.save is not None or args.out is not None
+                or args.key is not None or args.id is not None or args.status is not None):
+            raise Problem(2, "args", "--adopt-debut 需配合 32 位运行号与 --body-stdin 使用。")
+        try:
+            raw = sys.stdin.buffer.read(MAX_BODY + 1)
+            if len(raw) > MAX_BODY:
+                raise ValueError
+            payload = json_object(raw, allow_bom=False)
+            body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        except (KeyError, ValueError, RecursionError):
+            raise Problem(2, "body", "定妆固化请求须为合法无 BOM 的 UTF-8 JSON 对象。") from None
+        client = Client(home, time.monotonic() + args.timeout)
+        try:
+            status, adoption = client.get_or_submit(
+                f"{RENDER}/{args.adopt_debut}/adopt-debut", body=body, expect_statuses=(200,)
+            )
+        except TimeoutError:
+            raise Problem(6, "timeout", "提交首图定妆固化超时。") from None
+        except (OSError, http.client.HTTPException):
+            raise Problem(3, "transport", "无法与画室通信。请确认 Start-Atelier.cmd 已启动。") from None
+        receipt.update(ok=True, http=status, id=args.adopt_debut, adoption=adoption)
+        return
+
     if args.capabilities:
         if any(x is not None and x is not False for x in (
                 args.request, args.id, args.status, args.body_stdin, args.lookup,
-                args.submit_only, args.save, args.key, args.out)):
+                args.submit_only, args.save, args.key, args.out, args.adopt_debut)):
             raise Problem(2, "args", "--capabilities 为独立只读查询，不能与其他操作选项混用。")
         client = Client(home, time.monotonic() + args.timeout)
         try:
@@ -668,7 +716,8 @@ def main(argv):
     source.add_argument("--id", help="只领取已有运行，不再提交")
     source.add_argument("--status", metavar="ID", help="按运行号查一次状态，不等图、不下载")
     source.add_argument("--body-stdin", action="store_true", help="从标准输入读取 UTF-8 JSON（legacy 或 lca.scene/1）")
-    source.add_argument("--capabilities", action="store_true", help="只读查询当前公开入口能力与 target 条件")
+    source.add_argument("--capabilities", action="store_true", help="只读查询公开入口能力与 target 条件")
+    source.add_argument("--adopt-debut", metavar="ID", help="按已采纳的 32 位运行号提交首图定妆固化（需 --body-stdin）")
     parser.add_argument("--lookup", action="store_true", help="按原键与原正文只读核对已有订单（绝不新建）")
     parser.add_argument("--submit-only", action="store_true", help="拿到运行号即返回，不等待或下载")
     parser.add_argument("--save", metavar="DIR", help="发送前在新目录中明文保存正文和幂等键，受理后另存回执")

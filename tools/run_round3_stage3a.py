@@ -417,8 +417,9 @@ def wire_fallback_redraw(run_name: str) -> dict:
                 useDraft=True, draftOrder="draft-first", refMode="port", requireRefs=True, inlineRoleLabels=True,
                 model=m_banana["id"], aspect_ratio="3:2", image_size="2K", size="", quality="", skill=paint_sk["id"],
                 promptPrefix=(
-                    "【拒稿兜底·第二阶段骨相比例覆盖校准与细节统合】在新重画的第一阶段底稿基础上，"
-                    "严格核查并确保警告中的上一版拒稿原因已彻底消除，对照后续角色正脸/侧脸参考图还原18-19岁大一女生短中庭柔和圆润骨相、清透细线淡彩质感与左右配饰："
+                    "【兜底第二阶段·基于本轮新起稿底图锁脸与细节统合】参考图 1 为本轮第一阶段刚刚重新绘制的构图底稿，"
+                    "严格保留图 1 的镜头景别、人物站姿、肢体位置与空间遮挡关系，不得推倒重构；"
+                    "仅对照后续角色与场景参考图校准 18-19 岁大一女生短中庭柔和骨相、清透细线淡彩质感、服装材质与左右配饰细节："
                 ),
             ),
             _node("FallbackImage", "fallback_join", 4880, 140),
@@ -432,7 +433,7 @@ def wire_fallback_redraw(run_name: str) -> dict:
             _edge("e_s1_fbd_2", "stage1_refs", "text", "fb_draft_brief", "in2"),
             _edge("e_fbd_txt", "fb_draft_brief", "text", "fallback_draft", "text"),
             _edge("e_s1_fbd_refs", "stage1_refs", "refs", "fallback_draft", "refs"),
-            _edge("e_rg_fbr_1", "repair_gate", "fallbackText", "fb_refine_brief", "in1"),
+            _edge("e_dir_fbr_1", "director", "text", "fb_refine_brief", "in1"),
             _edge("e_s2_fbr_2", "stage2_refs", "text", "fb_refine_brief", "in2"),
             _edge("e_fbr_txt", "fb_refine_brief", "text", "fallback_refine", "text"),
             _edge("e_fbd_fbr_img", "fallback_draft", "image", "fallback_refine", "draft"),

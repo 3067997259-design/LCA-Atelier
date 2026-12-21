@@ -13,14 +13,16 @@ import unittest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from atelier2 import media
+from atelier2 import graph, media, scene_contract
 from atelier2.common import Fault
 from atelier2.identity import Identity
 from atelier2.journal import Journal
 from atelier2.providers import Providers
 from atelier2.scenelab_compile import compile_scene
 from atelier2.scenelab_exchange import import_project, import_snapshot_v2
+from atelier2.scenelab_model import validate as validate_scene_doc
 from atelier2.semantics import SemanticLibrary, build_release_scope, resolve_scene
+from atelier2.studio import Studio
 
 
 def _hanaikada_qingxi_v2():
@@ -314,6 +316,340 @@ class TestSnapshotV2Import(unittest.TestCase):
                 )
             finally:
                 db.close()
+
+    def test_issue_17_visible_phenomenon_in_must_show_passes_and_survives_32_item_anchor_cap(self):
+        src = _hanaikada_qingxi_v2()
+        src["view"] = {"mode": "third_person", "intent": "event"}
+        # Add 6 visible people with anchors so >32 candidate `must` lines would be generated
+        for idx in range(6):
+            src["entities"].append({
+                "id": f"crowd_person_{idx}",
+                "role": "person",
+                "archetype": "student",
+                "state": 1,
+                "name": f"路人同学{idx}",
+                "visible": True,
+                "visualIdentityAnchor": {
+                    "facialBoneAndFeatures": {
+                        "jawDescription": f"下颌形态{idx}",
+                        "browEyeDescription": f"眉眼比例{idx}",
+                        "skinAndLocalMark": f"皮肤特征{idx}",
+                        "hairFunctionalReason": f"发型理由{idx}",
+                    },
+                    "somaticAndPose": {
+                        "standingHeightCm": 160 + idx,
+                        "buildDescription": f"身形{idx}",
+                        "staticWeightBias": f"重心姿态{idx}",
+                        "handHabit": f"手部动作{idx}",
+                    },
+                    "layeredAttireAndValueBlock": {
+                        "outerLayer": f"外套{idx}",
+                        "midOrBaseLayer": f"内搭{idx}",
+                        "footwearAndLower": f"下装鞋袜{idx}",
+                        "luminanceDescription": f"明度块{idx}",
+                    },
+                    "antiClicheForbid": [f"禁词{idx}"],
+                },
+            })
+        src["shot"]["must_show"] = ["petal_raft_slow_bend", "paper-bag"]
+        src["shot"]["must_constraints"] = [f"额外约束{i}" for i in range(12)]
+
+        doc = import_snapshot_v2(src)
+        self.assertTrue(validate_scene_doc(doc)["valid"])
+        shot = doc["shots"][0]
+        # Phenomenon must NOT remain in structured mustShow (which only checks cast/props)
+        self.assertNotIn("petal_raft_slow_bend", shot["mustShow"])
+        self.assertIn("paper-bag", shot["mustShow"])
+        # Phenomenon MUST survive at the front of `must` even under 32-item cap
+        self.assertTrue(shot["must"][0].startswith("回水弯花筏"))
+        compiled = compile_scene(doc)
+        for node in ("director", "draw", "judge"):
+            self.assertIn("回水弯花筏", compiled[node])
+
+        # Hidden phenomenon explicitly listed in must_show MUST still be rejected!
+        hidden_src = deepcopy(_hanaikada_qingxi_v2())
+        hidden_src["entities"][3]["visible"] = False
+        hidden_src["shot"]["must_show"] = ["petal_raft_slow_bend"]
+        with self.assertRaises(Fault) as ctx:
+            import_snapshot_v2(hidden_src)
+        self.assertEqual(ctx.exception.code, "must_hidden")
+
+    def test_issue_20_solidify_debut_scopes_default_entity_id_across_worlds_branches_and_long_prefixes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ident = Identity(root)
+            db = Journal(root, ident.stamp)
+            archive = media.Archive(root)
+            providers = Providers(root, db, archive, threading.Event())
+            archive.providers = providers
+            semantic = SemanticLibrary(db, archive, providers)
+            try:
+                def _png_b64(rgb):
+                    buf = BytesIO()
+                    Image.new("RGB", (64, 64), rgb).save(buf, format="PNG")
+                    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+                r_w1 = semantic.solidify_character_debut({
+                    "world_id": "world_alpha",
+                    "branch_id": "main",
+                    "external_id": "emerged_resident_01",
+                    "name": "海堤花店员",
+                    "image_data": _png_b64((20, 90, 140)),
+                })
+                r_w2 = semantic.solidify_character_debut({
+                    "world_id": "world_beta",
+                    "branch_id": "main",
+                    "external_id": "emerged_resident_01",
+                    "name": "海堤花店员",
+                    "image_data": _png_b64((140, 60, 40)),
+                })
+                r_w1_alt = semantic.solidify_character_debut({
+                    "world_id": "world_alpha",
+                    "branch_id": "branch_b",
+                    "external_id": "emerged_resident_01",
+                    "name": "海堤花店员（支线）",
+                    "image_data": _png_b64((40, 140, 80)),
+                })
+                # Distinct long IDs sharing a 32-char prefix in the same world & branch
+                r_long1 = semantic.solidify_character_debut({
+                    "world_id": "world_alpha",
+                    "branch_id": "main",
+                    "external_id": "emerged_coastal_resident_longprefix_001",
+                    "name": "长名居民甲",
+                    "image_data": _png_b64((10, 10, 200)),
+                })
+                r_long2 = semantic.solidify_character_debut({
+                    "world_id": "world_alpha",
+                    "branch_id": "main",
+                    "external_id": "emerged_coastal_resident_longprefix_002",
+                    "name": "长名居民乙",
+                    "image_data": _png_b64((200, 10, 10)),
+                })
+
+                ids = {
+                    r_w1["entity"]["id"],
+                    r_w2["entity"]["id"],
+                    r_w1_alt["entity"]["id"],
+                    r_long1["entity"]["id"],
+                    r_long2["entity"]["id"],
+                }
+                self.assertEqual(len(ids), 5)
+
+                # Idempotent re-adoption in the same (world_id, branch_id, external_id) reuses existing entity
+                r_w1_retry = semantic.solidify_character_debut({
+                    "world_id": "world_alpha",
+                    "branch_id": "main",
+                    "external_id": "emerged_resident_01",
+                    "name": "海堤花店员",
+                    "image_data": _png_b64((20, 90, 140)),
+                })
+                self.assertEqual(r_w1_retry["entity"]["id"], r_w1["entity"]["id"])
+            finally:
+                db.close()
+
+    def test_issue_19_and_107_public_snapshot_v2_order_and_user_confirmed_adopt_debut_entrypoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ident = Identity(root)
+            app = Studio(root, ident.stamp)
+            try:
+                # Build & publish a local SceneInput -> IdentityResolve -> AssetRetrieve -> AssetCompose -> ScenePreview -> Output workflow
+                scene_graph = {
+                    "nodes": [
+                        graph.node("SceneInput", "in_scene", 0, 0, defaultWorld="coastal-live"),
+                        graph.node("IdentityResolve", "id_res", 160, 0),
+                        graph.node("AssetRetrieve", "asset_ret", 320, 0, missingActor="describe", missingPlace="omit"),
+                        graph.node("AssetCompose", "asset_cmp", 480, 0),
+                        graph.node("ScenePreview", "preview", 640, 0),
+                        graph.node("Output", "out", 800, 0),
+                    ],
+                    "edges": [
+                        graph.edge("e1", "in_scene", "scene", "id_res", "scene"),
+                        graph.edge("e2", "id_res", "scene", "asset_ret", "scene"),
+                        graph.edge("e3", "asset_ret", "scene", "asset_cmp", "scene"),
+                        graph.edge("e4", "asset_ret", "refs", "asset_cmp", "refs"),
+                        graph.edge("e5", "asset_cmp", "text", "preview", "text"),
+                        graph.edge("e6", "asset_cmp", "refs", "preview", "refs"),
+                        graph.edge("e7", "preview", "image", "out", "image"),
+                    ],
+                }
+                created = app.db.new({"id": "scene_v2_flow", "name": "V2场景预览", "graph": scene_graph})
+                probe_snap = _hanaikada_qingxi_v2()
+                probe_snap["scope"] = {"world": "coastal-live", "branch": "main", "epoch": 1}
+                probe_snap["view"] = {"mode": "third_person", "intent": "event"}
+                probe_snap["entities"].append({
+                    "id": "debut_baker_1",
+                    "role": "person",
+                    "archetype": "bakery_apprentice",
+                    "state": 1,
+                    "name": "晨光烘焙学徒",
+                    "visible": True,
+                    "visualIdentityAnchor": {
+                        "facialBoneAndFeatures": {
+                            "jawDescription": "利落方下颌",
+                            "browEyeDescription": "平直浓眉与清亮圆眼",
+                            "skinAndLocalMark": "鼻梁右侧有颗小晒斑",
+                            "hairFunctionalReason": "深棕短马尾用麻绳扎紧防沾面粉",
+                        },
+                        "somaticAndPose": {
+                            "standingHeightCm": 158,
+                            "buildDescription": "结实轻快体型",
+                            "staticWeightBias": "重心偏左脚，双手抱纸袋",
+                            "handHabit": "习惯用左手扶纸袋提绳",
+                        },
+                        "layeredAttireAndValueBlock": {
+                            "outerLayer": "浅米白粗布围裙",
+                            "midOrBaseLayer": "深藏青棉布衬衫",
+                            "footwearAndLower": "深灰工装长裤配胶底鞋",
+                            "luminanceDescription": "高明度米白围裙与深藏青衬衫形成强对比",
+                        },
+                        "antiClicheForbid": ["浮空法阵"],
+                    },
+                })
+                probe_snap["shot"]["must_show"] = ["debut_baker_1", "petal_raft_slow_bend"]
+                probe_snap["shot"]["must_constraints"] = ["保留海堤防波堤与清晨薄雾"]
+
+                probe_res = app.preview({
+                    "flow": created["id"],
+                    "rev": created["rev"],
+                    "sceneBody": {"schema": "visual-snapshot/2", "snapshot": probe_snap},
+                })
+                # Wait for local probe run to finish
+                import time
+                for _ in range(80):
+                    st = app.status(probe_res["id"])
+                    if st["state"] == "delivered":
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(app.status(probe_res["id"])["state"], "delivered")
+
+                scope_approval = {"scopeMode": "world_adopted", "worlds": ["coastal-live"]}
+                plan = app.plan({
+                    "flow": created["id"],
+                    "rev": created["rev"],
+                    "probeRun": probe_res["id"],
+                    "scopeApproval": scope_approval,
+                })
+                app.publish({
+                    "flow": created["id"],
+                    "rev": created["rev"],
+                    "epoch": plan["epoch"],
+                    "approval": plan["approval"],
+                    "probeRun": probe_res["id"],
+                    "scopeApproval": scope_approval,
+                })
+
+                # 1. Capabilities now advertise BOTH lca.scene/1 and visual-snapshot/2
+                caps = app.capabilities()
+                self.assertIn("lca.scene/1", caps["schemas"])
+                self.assertIn("visual-snapshot/2", caps["schemas"])
+
+                # 2. Submit a real public visual-snapshot/2 order through Studio.render
+                order_body = {
+                    "schema": "visual-snapshot/2",
+                    "workflow": "lca-scene",
+                    "target": caps["target"],
+                    "snapshot": probe_snap,
+                }
+                http_code, job = app.render("idem_debut_v2_001", order_body)
+                self.assertEqual(http_code, 202)
+                self.assertEqual(job["schema"], "visual-snapshot/2")
+                for _ in range(80):
+                    pub = app.status(job["id"], public=True)
+                    if pub["state"] == "delivered":
+                        break
+                    time.sleep(0.05)
+                full = app.status(job["id"])
+                self.assertEqual(full["state"], "delivered")
+                compiled_v2 = full["orderResolution"]["compiledSnapshotV2"]
+                for role in ("director", "draw", "judge"):
+                    self.assertIn("利落方下颌", compiled_v2[role])
+                    self.assertIn("保留海堤防波堤与清晨薄雾", compiled_v2[role])
+                    self.assertIn("回水弯花筏", compiled_v2[role])
+
+                delivered_sha = full["sha256"]
+
+                # 3. Un-adopted candidate MUST be rejected by Studio.adopt_debut
+                with self.assertRaises(Fault) as not_adopted_err:
+                    app.adopt_debut({
+                        "world_id": "coastal-live",
+                        "branch_id": "main",
+                        "external_id": "debut_baker_1",
+                        "name": "晨光烘焙学徒",
+                        "candidate_id": "cand_001",
+                        "candidate_sha256": delivered_sha,
+                        "adopted": False,
+                    }, run_id=job["id"])
+                self.assertEqual(not_adopted_err.exception.code, "not_adopted")
+
+                # Wrong sha256 or wrong world MUST be rejected
+                with self.assertRaises(Fault) as bad_sha:
+                    app.adopt_debut({
+                        "world_id": "coastal-live",
+                        "branch_id": "main",
+                        "external_id": "debut_baker_1",
+                        "name": "晨光烘焙学徒",
+                        "candidate_id": "cand_001",
+                        "candidate_sha256": "0" * 64,
+                        "adopted": True,
+                    }, run_id=job["id"])
+                self.assertEqual(bad_sha.exception.code, "candidate_mismatch")
+
+                with self.assertRaises(Fault) as bad_scope:
+                    app.adopt_debut({
+                        "world_id": "other-world",
+                        "branch_id": "main",
+                        "external_id": "debut_baker_1",
+                        "name": "晨光烘焙学徒",
+                        "candidate_id": "cand_001",
+                        "candidate_sha256": delivered_sha,
+                        "adopted": True,
+                    }, run_id=job["id"])
+                self.assertEqual(bad_scope.exception.code, "scene_scope")
+
+                # 4. User-confirmed adoption succeeds and NEXT scene order resolves that debut portrait!
+                adopted = app.adopt_debut({
+                    "world_id": "coastal-live",
+                    "branch_id": "main",
+                    "external_id": "debut_baker_1",
+                    "name": "晨光烘焙学徒",
+                    "candidate_id": "cand_001",
+                    "candidate_sha256": delivered_sha,
+                    "adopted": True,
+                    "visualIdentityAnchor": probe_snap["entities"][-1]["visualIdentityAnchor"],
+                }, run_id=job["id"])
+                self.assertTrue(adopted["ok"])
+                self.assertEqual(adopted["scopeMode"], "world_adopted")
+
+                next_snap = deepcopy(probe_snap)
+                next_snap["snapshot_id"] = "snap_reunion_002"
+                next_snap["scene"]["id"] = "west_bank_reunion"
+                next_snap["scene"]["revision"] = 2
+                next_body = {
+                    "schema": "visual-snapshot/2",
+                    "workflow": "lca-scene",
+                    "target": caps["target"],
+                    "snapshot": next_snap,
+                }
+                http_code2, job2 = app.render("idem_reunion_v2_002", next_body)
+                self.assertEqual(http_code2, 202)
+                for _ in range(80):
+                    if app.status(job2["id"], public=True)["state"] == "delivered":
+                        break
+                    time.sleep(0.05)
+                full2 = app.status(job2["id"])
+                self.assertEqual(full2["state"], "delivered")
+                refs2 = full2["orderResolution"]["selectedRefs"]
+                self.assertTrue(
+                    any(
+                        r["binding_id"] == adopted["bindingId"]
+                        and r["material_id"] == adopted["materialId"]
+                        for r in refs2
+                    ),
+                    f"Next scene must automatically resolve adopted debut card, got refs={refs2}",
+                )
+            finally:
+                app.close()
 
 
 if __name__ == "__main__":

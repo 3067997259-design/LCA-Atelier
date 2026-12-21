@@ -1563,7 +1563,14 @@ class Providers(Registry):
 
         effective = contracts.actual_ratio(spec, ratio) if spec["kind"] not in ("text", "vision_text") else ""
         text = brief["text"]
-        prompt = outbound.assemble(spec, text, ctx.body)
+        spec_for_prompt = {
+            **spec,
+            "useDraft": bool(spec.get("useDraft") or base_spec.get("useDraft")),
+            "useImage": bool(spec.get("useImage") or base_spec.get("useImage")),
+            "draftOrder": spec.get("draftOrder") or base_spec.get("draftOrder", "draft-first"),
+            "useMask": bool(spec.get("useMask") or base_spec.get("useMask")),
+        }
+        prompt = outbound.assemble(spec_for_prompt, text, ctx.body)
         ctx.note.update(action=key, target=spec["target"], model=spec["model"], test=spec["test"])
         started = time.monotonic()
         local_ep = bool(cfg.get("localEndpoint"))

@@ -417,7 +417,25 @@ def import_snapshot_v2(src):
     if type(rail_val) in (int, float) and rail_val > 0:
         place.update(kind="roof", rail=rail_val, railBase="floor")
 
-    must_show = [eid for eid in shot["must_show"] if eid in by_eid and eid != observer]
+    must_show = []
+    priority_phenomena_ids = set()
+    for mi, eid in enumerate(shot["must_show"]):
+        if eid == observer:
+            continue
+        ent = by_eid.get(eid)
+        if not ent:
+            continue
+        if ent["role"] == "phenomenon":
+            check(
+                bool(ent.get("visible", True)) and eid not in shot["must_not_show"],
+                "必画现象不可设为隐藏或同时禁画。",
+                "must_hidden",
+                path=f"/shot/must_show/{mi}",
+            )
+            priority_phenomena_ids.add(eid)
+            continue
+        must_show.append(eid)
+
     must = []
     seen_must = set()
 
@@ -426,6 +444,15 @@ def import_snapshot_v2(src):
         if clean and clean not in seen_must and len(must) < 32:
             seen_must.add(clean)
             must.append(clean)
+
+    # Explicit must_show phenomena take top priority so 32-item anchor rules never crowd them out.
+    for eid in shot["must_show"]:
+        if eid in priority_phenomena_ids:
+            ent = by_eid[eid]
+            label = ent.get("name", ent["archetype"])
+            traits = ent.get("visualTraits") or []
+            app = "；".join(traits)[:512] if traits else ""
+            _add_must(f"{label}（{app}）" if app else label)
 
     forbid = []
     seen_forbid = set()
@@ -536,6 +563,8 @@ def import_snapshot_v2(src):
 
         if role == "phenomenon":
             vis = bool(e.get("visible", True))
+            if eid in priority_phenomena_ids:
+                continue
             label = e.get("name", e["archetype"])
             desc = f"{label}（{appearance}）" if appearance else label
             if vis:

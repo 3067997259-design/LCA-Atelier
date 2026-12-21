@@ -639,14 +639,6 @@ def aggregate_vision_ballots(
     aliases = ballots["aliases"]
     seats = ballots.get("seats", [])
     abstained = [s for s in seats if s.get("status") != "ok"]
-    if require_all_seats and abstained:
-        failed_names = ", ".join(str(s.get("seat", "?")) for s in abstained)
-        return {
-            "winner": None, "winnerAlias": None, "scores": {},
-            "reason": f"必过评委席（{failed_names}）未返回有效判词，按严格守门策略拦截（不按弃权放行）。",
-            "validSeats": len(seats) - len(abstained), "allRejectVotes": 0, "abstainedSeats": len(abstained),
-        }
-
     ok_seats = [s for s in seats if s.get("status") == "ok"]
     valid_seats = [s for s in ok_seats if not s.get("rejectAll")]
     all_reject_votes = sum(1 for s in ok_seats if s.get("rejectAll"))
@@ -659,11 +651,30 @@ def aggregate_vision_ballots(
                 lines.append(f"[{s.get('seat', '评委')}] {r_txt}")
         return "\n".join(lines)
 
+    def _rejected_target(target_al: str) -> dict:
+        if not target_al or target_al not in ballots.get("aliasToIndex", {}):
+            return {"critique": ""}
+        return {
+            "bestRejectedAlias": target_al,
+            "bestRejectedIndex": ballots["aliasToIndex"][target_al],
+            "critique": _collect_critique(target_al),
+        }
+
+    if require_all_seats and abstained:
+        failed_names = ", ".join(str(s.get("seat", "?")) for s in abstained)
+        first_al = aliases[0] if aliases else ""
+        return {
+            "winner": None, "winnerAlias": None, "scores": {},
+            **_rejected_target(first_al),
+            "reason": f"必过评委席（{failed_names}）未返回有效判词，按严格守门策略拦截（不按弃权放行）。",
+            "validSeats": len(seats) - len(abstained), "allRejectVotes": 0, "abstainedSeats": len(abstained),
+        }
+
     if not valid_seats:
         first_al = aliases[0] if aliases else ""
         return {
             "winner": None, "winnerAlias": None, "scores": {},
-            "critique": _collect_critique(first_al) if first_al else "",
+            **_rejected_target(first_al),
             "reason": "所有有效评委席均拒绝或缺席，未交付图片。",
             "validSeats": 0, "allRejectVotes": all_reject_votes,
         }
@@ -671,7 +682,7 @@ def aggregate_vision_ballots(
         first_al = aliases[0] if aliases else ""
         return {
             "winner": None, "winnerAlias": None, "scores": {},
-            "critique": _collect_critique(first_al) if first_al else "",
+            **_rejected_target(first_al),
             "reason": f"触发守门评委一票否决（{all_reject_votes} 席判定全拒），未交付图片。",
             "validSeats": len(valid_seats), "allRejectVotes": all_reject_votes,
         }
@@ -679,7 +690,7 @@ def aggregate_vision_ballots(
         first_al = aliases[0] if aliases else ""
         return {
             "winner": None, "winnerAlias": None, "scores": {},
-            "critique": _collect_critique(first_al) if first_al else "",
+            **_rejected_target(first_al),
             "reason": "多数评委判定全拒，未交付图片。",
             "validSeats": len(valid_seats), "allRejectVotes": all_reject_votes,
         }
@@ -745,6 +756,7 @@ def aggregate_vision_ballots(
     top = [al for al in eligible if totals[al] == best_score]
     if len(top) > 1 and tie_policy == "reject":
         return {"winner": None, "winnerAlias": None, "scores": totals, "tied": top,
+                **_rejected_target(top[0]),
                 "reason": f"出现平票（{'/'.join(top)} 均为 {best_score} 分），按策略不交付。",
                 "validSeats": len(valid_seats), "allRejectVotes": all_reject_votes}
     chosen_alias = top[0]

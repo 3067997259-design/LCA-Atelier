@@ -62,28 +62,39 @@ def evaluate_scene_route(body: dict, text: str, data: dict) -> bool:
     """Deterministic predicate shared identically by static projection and runtime SceneRoute."""
     cond = data.get("condition", "char_count_gte")
     target = str(data.get("targetValue", "")).strip()
+    is_v2 = isinstance(body, dict) and body.get("schema") == "visual-snapshot/2"
     is_scene = isinstance(body, dict) and body.get("schema") == SCENE_SCHEMA
+    v2_proj = None
+    if is_v2:
+        from .scene_contract import project_snapshot_v2_order
+        v2_proj = project_snapshot_v2_order(body)
     ctx = (body.get("context") or {}) if isinstance(body, dict) else {}
 
     if cond in ("char_count_gte", "char_count_eq"):
         check(target.isdigit(), "人数路由目标值须为非负整数。", "route_value")
         n_val = int(target)
-        if is_scene:
+        if is_v2 and v2_proj is not None:
+            vis = sum(1 for c in v2_proj["characters"] if c.get("visible", True))
+        elif is_scene:
             vis = sum(1 for c in (body.get("characters") or []) if c.get("visible", True))
         else:
             vis = 1 if ctx.get("subject") else 0
         return (vis >= n_val) if cond == "char_count_gte" else (vis == n_val)
 
     if cond == "perspective_is":
-        if is_scene:
+        if is_v2 and v2_proj is not None:
+            persp = v2_proj["camera"].get("perspective", "")
+        elif is_scene:
             persp = (body.get("camera") or {}).get("perspective", "")
         else:
             persp = "first_person" if ctx.get("observer") else "third_person"
         return persp == target
 
     if cond == "place_is":
-        if is_scene:
-            place = (body.get("scene") or {}).get("place_id", "")
+        if is_v2 and v2_proj is not None:
+            place = v2_proj["place"]
+        elif is_scene:
+            place = (body.get("scene") or {}).get("place_id", "") or (body.get("scene") or {}).get("place", "")
         else:
             place = str(ctx.get("place", ""))
         return place == target
@@ -153,11 +164,12 @@ def source_hash(body, incoming, *, semantic_hash="", skill_hash=""):
     """
     return digest([
         body.get("schema", "legacy"),
-        body["request"],
+        body.get("request") or (body.get("snapshot") or {}).get("request", ""),
         body.get("context", {}),
         body.get("scene"),
         body.get("camera"),
         body.get("characters"),
+        body.get("snapshot"),
         incoming,
         semantic_hash,
         skill_hash,
@@ -295,8 +307,9 @@ def project(graph, lock, body, stop=None, *, resolution=None):
 
     sem_hash = (resolution or {}).get("resolutionHash", "")
     dyn_refs = [_norm_ref_item(r) for r in (resolution or {}).get("selectedRefs", [])]
+    raw_request = body.get("request") or (body.get("snapshot") or {}).get("request", "")
     shot, project_order = (semantics.shot_for_attachment(resolution)
-                           if resolution and "shotText" in resolution else (body["request"], False))
+                           if resolution and "shotText" in resolution else (raw_request, False))
 
     def preview_aliases(key):
         # Position labels only. Shuffling determines the source of each anonymous candidate at runtime.
@@ -367,7 +380,13 @@ def project(graph, lock, body, stop=None, *, resolution=None):
             return lock["basis"]["text"]["text"], True, False
         kind, params = TYPES[node["type"]]["key"], node["data"]
         if kind in ("Request", "SceneInput"):
-            return body["request"], True, False
+            if kind == "SceneInput" and body.get("schema") == "visual-snapshot/2":
+                compiled_v2 = (resolution or {}).get("compiledSnapshotV2")
+                if compiled_v2 and compiled_v2.get("director"):
+                    return compiled_v2["director"], True, False
+                from .scene_contract import project_snapshot_v2_order
+                return project_snapshot_v2_order(body)["compiled"]["director"], True, False
+            return raw_request, True, False
         if kind == "AssetCompose":
             if resolution is not None:
                 if resolution.get("blockingFault"):
@@ -375,7 +394,7 @@ def project(graph, lock, body, stop=None, *, resolution=None):
                     fail(bf["error"], bf["code"], 409, node=src)
                 value = shot
             else:
-                value = body["request"]
+                value = raw_request
             cache[src, port] = (value, True, False)
             return value, True, False
         if kind == "PromptFormat":
