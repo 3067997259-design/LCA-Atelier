@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -89,8 +91,16 @@ class TestRound3Stage3AFallbackWiring(unittest.TestCase):
                 return {"selectedRefs": []}
             raise AssertionError(f"unexpected path: {path}")
 
-        with patch.object(stage3a.control, "visit", side_effect=fake_visit):
-            res = stage3a.wire_fallback_redraw("test-run")
+        scene_body = {"request": "Synthetic rooftop railing for fallback wiring"}
+        with tempfile.TemporaryDirectory() as tmp:
+            scenes_file = Path(tmp) / "round3-scenes.json"
+            scenes_file.write_text(json.dumps({"scenes": {"C3_rooftop_railing": scene_body}}), encoding="utf-8")
+            with patch.object(stage3a, "SCENES_FILE", scenes_file), \
+                 patch.object(stage3a.control, "visit", side_effect=fake_visit) as visit:
+                res = stage3a.wire_fallback_redraw("test-run")
+            for endpoint, field in (("/api/estimate", "sceneBody"), ("/api/semantic/resolve", "body")):
+                matching = [call.args[2][field] for call in visit.call_args_list if call.args[1] == endpoint]
+                self.assertEqual(matching, [scene_body])
 
         self.assertTrue(res["ok"])
         for fid in ("r3_alpha_relay", "r3_beta_google"):
