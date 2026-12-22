@@ -439,20 +439,35 @@ def import_snapshot_v2(src):
     must = []
     seen_must = set()
 
-    def _add_must(line):
-        clean = str(line).strip()[:320]
-        if clean and clean not in seen_must and len(must) < 32:
-            seen_must.add(clean)
-            must.append(clean)
+    def _add_must(line, *, path=None):
+        clean = str(line).strip()
+        if path is not None:
+            check(len(clean) <= 320, "明确必画要求超过单条长度上限。", "must_capacity", path=path)
+        else:
+            clean = clean[:320]
+        if not clean or clean in seen_must:
+            return
+        if len(must) >= 32:
+            if path is not None:
+                fail("明确必画要求与必画现象合计超过 32 条。", "must_capacity", path=path)
+            return
+        seen_must.add(clean)
+        must.append(clean)
 
     # Explicit must_show phenomena take top priority so 32-item anchor rules never crowd them out.
-    for eid in shot["must_show"]:
+    for mi, eid in enumerate(shot["must_show"]):
         if eid in priority_phenomena_ids:
             ent = by_eid[eid]
             label = ent.get("name", ent["archetype"])
             traits = ent.get("visualTraits") or []
-            app = "；".join(traits)[:512] if traits else ""
-            _add_must(f"{label}（{app}）" if app else label)
+            app = "；".join(traits)
+            path = f"/shot/must_show/{mi}"
+            line = f"{label}（{app}）" if app else label
+            if len(line) <= 320:
+                _add_must(line, path=path)
+            else:
+                for trait in traits:
+                    _add_must(f"{label}（{trait}）", path=path)
 
     forbid = []
     seen_forbid = set()
@@ -466,7 +481,8 @@ def import_snapshot_v2(src):
     for item in shot["must_not_show"]:
         _add_forbid(text_value(item, 320, "/shot/must_not_show"))
     for mi, item in enumerate(sequence(shot.get("must_constraints", []), 32, "/shot/must_constraints")):
-        _add_must(text_value(item, 320, f"/shot/must_constraints/{mi}"))
+        path = f"/shot/must_constraints/{mi}"
+        _add_must(text_value(item, 320, path), path=path)
     suggestions = deepcopy(shot["artistic_freedom"])
     if place_entry.get("visualTraits"):
         suggestions.append(f"地点外观：{'；'.join(place_entry['visualTraits'])}"[:320])
