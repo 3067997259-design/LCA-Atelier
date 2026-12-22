@@ -374,6 +374,31 @@ class TestSnapshotV2Import(unittest.TestCase):
             import_snapshot_v2(hidden_src)
         self.assertEqual(ctx.exception.code, "must_hidden")
 
+    def test_explicit_constraints_are_retained_or_rejected_not_truncated(self):
+        src = _hanaikada_qingxi_v2()
+        src["shot"]["must_show"] = ["petal_raft_slow_bend"]
+        explicit = [f"必画衣着约束{i}" for i in range(31)]
+        src["shot"]["must_constraints"] = explicit
+        result = compile_scene(import_snapshot_v2(src))
+        self.assertTrue(result["ready"], result["issues"])
+        for rule in explicit:
+            self.assertTrue(all(rule in result[k] for k in ("draw", "director", "judge")), rule)
+        self.assertIn(explicit[-1], [c["text"] for c in result["checks"] if c["required"]])
+        src["shot"]["must_constraints"].append("不可被静默丢弃的最后一条")
+        with self.assertRaises(Fault) as ctx:
+            import_snapshot_v2(src)
+        self.assertEqual(ctx.exception.code, "must_capacity")
+
+    def test_required_phenomenon_retains_all_traits(self):
+        src = _hanaikada_qingxi_v2()
+        src["shot"]["must_show"] = ["petal_raft_slow_bend"]
+        phenomenon = next(e for e in src["entities"] if e["id"] == "petal_raft_slow_bend")
+        traits = [str(i) + chr(0x4e00 + i) * 115 for i in range(4)]
+        phenomenon["visualTraits"] = traits
+        result = compile_scene(import_snapshot_v2(src))
+        self.assertTrue(result["ready"], result["issues"])
+        self.assertTrue(all(trait in result["draw"] for trait in traits))
+
     def test_issue_20_solidify_debut_scopes_default_entity_id_across_worlds_branches_and_long_prefixes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
