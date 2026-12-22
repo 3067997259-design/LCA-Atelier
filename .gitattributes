@@ -1,0 +1,2 @@
+# NodeTool locks and pinned runtime assets are SHA-256 checked as raw bytes.
+**/runtime/nt/** -text
