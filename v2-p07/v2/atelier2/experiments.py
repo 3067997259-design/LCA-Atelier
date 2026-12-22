@@ -676,9 +676,19 @@ def aggregate_vision_ballots(
         reject_all_policy=reject_all_policy, require_all_seats=require_all_seats,
         seat_mins=seat_mins, seat_weights=seat_weights, blocked=blocked,
     )
-    if result["winner"] is None and "bestRejectedIndex" not in result:
+    if result["winner"] is None and "bestRejectedIndex" not in result and ballots.get("aliases"):
         first = (result.get("tied") or ballots["aliases"])[0]
-        result.update(bestRejectedAlias=first, bestRejectedIndex=ballots["aliasToIndex"][first])
+        ok_seats = [s for s in ballots.get("seats", []) if s.get("status") == "ok"]
+        critique_lines = [
+            f"[{s.get('seat', '评委')}] {(s.get('reasons') or {}).get(first, '')}"
+            for s in ok_seats
+            if (s.get("reasons") or {}).get(first, "")
+        ]
+        result.update(
+            bestRejectedAlias=first,
+            bestRejectedIndex=ballots["aliasToIndex"][first],
+            critique="\n".join(critique_lines) if critique_lines else result.get("critique", ""),
+        )
     rows = []
     for al in ballots["aliases"]:
         idx = ballots["aliasToIndex"][al]

@@ -21,6 +21,7 @@ from .common import (
 )
 
 SCENE_SCHEMA = "lca.scene/1"
+SNAPSHOT_V2_SCHEMA = "visual-snapshot/2"
 PROTOCOL_VERSION = "atelier.render/1"
 
 EXT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,95}\Z")
@@ -30,6 +31,7 @@ UNSAFE_MULTILINE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff\u202a-
 UNSAFE_SINGLELINE = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
 
 TOP_KEYS = {"schema", "workflow", "target", "request", "scene", "camera", "characters"}
+SNAPSHOT_V2_TOP_KEYS = {"schema", "workflow", "target", "snapshot"}
 TARGET_KEYS = {"workspace_id", "release", "epoch", "mode"}
 SCENE_REQUIRED = {"world_id", "branch_id", "event_id", "id", "revision"}
 SCENE_ALLOWED = SCENE_REQUIRED | {"place", "time", "encounter"}
@@ -162,13 +164,108 @@ def validate_scene_v1(body: dict, *, require_target: bool = True) -> dict:
     return body
 
 
+def validate_snapshot_v2_order(body: dict, *, require_target: bool = True) -> dict:
+    """Validate a capability-negotiated `visual-snapshot/2` public order envelope."""
+    check(type(body) is dict, "请求须为 JSON 对象", "bad_scene")
+    check(body.get("schema") == SNAPSHOT_V2_SCHEMA, "不支持的场景契约版本", "unsupported_schema")
+
+    extra = set(body) - SNAPSHOT_V2_TOP_KEYS
+    check(not extra, f"请求含未开放顶层字段：{','.join(sorted(extra))}", "extra_field")
+
+    required = SNAPSHOT_V2_TOP_KEYS if require_target else (SNAPSHOT_V2_TOP_KEYS - {"target", "workflow"})
+    missing = required - set(body)
+    check(not missing, f"场景请求缺少必填字段：{','.join(sorted(missing))}", "bad_scene")
+
+    if "workflow" in body or require_target:
+        wf = body.get("workflow")
+        check(type(wf) is str and wf == ALIAS, "没有该入口的调用权限", "forbidden", 403)
+
+    if "target" in body:
+        t = body["target"]
+        check(type(t) is dict and set(t) == TARGET_KEYS, "target 字段不完整或含多余键", "bad_scene")
+        check(type(t["workspace_id"]) is str and bool(WORKSPACE_ID.fullmatch(t["workspace_id"])),
+              "target.workspace_id 无效", "bad_scene")
+        check(type(t["release"]) is str and bool(RELEASE_ID.fullmatch(t["release"])),
+              "target.release 无效", "bad_scene")
+        _int_range(t["epoch"], 1, 2_147_483_647, "target.epoch", "bad_scene")
+        check(t["mode"] in ("local", "external"), "target.mode 须为 local 或 external", "bad_scene")
+
+    snap = body.get("snapshot")
+    check(type(snap) is dict and snap.get("format") == SNAPSHOT_V2_SCHEMA,
+          "snapshot 须为有效的 visual-snapshot/2 对象", "bad_scene")
+    from .scenelab_exchange import import_snapshot_v2
+    from .scenelab_compile import compile_scene
+    try:
+        doc = import_snapshot_v2(snap)
+        compiled = compile_scene(doc)
+    except Fault as err:
+        fail(str(err), "bad_scene", 422)
+    check(compiled.get("ready", False), "visual-snapshot/2 编译校验未通过", "bad_scene")
+    return body
+
+
+def project_snapshot_v2_order(body: dict) -> dict:
+    """Compile and project a validated `visual-snapshot/2` envelope into SceneInput / resolve_scene metadata."""
+    from .scenelab_exchange import import_snapshot_v2
+    from .scenelab_compile import compile_scene
+    snap = body["snapshot"]
+    doc = import_snapshot_v2(snap)
+    compiled = compile_scene(doc)
+    scope = snap["scope"]
+    moment = snap["moment"]
+    sc = snap["scene"]
+    view = snap["view"]
+    observer_ext = view.get("observer") if view["mode"] == "first_person" else None
+    characters = []
+    for ent in snap.get("entities", []):
+        if ent.get("role") != "person":
+            continue
+        is_obs = observer_ext is not None and ent["id"] == observer_ext
+        vis = False if is_obs else bool(ent.get("visible", True))
+        rec = {"id": ent["id"], "visible": vis}
+        if ent.get("name"):
+            rec["name"] = ent["name"]
+        characters.append(rec)
+    if observer_ext and all(c["id"] != observer_ext for c in characters):
+        characters.insert(0, {"id": observer_ext, "visible": False})
+    camera = (
+        {"perspective": "first_person", "observer": observer_ext}
+        if view["mode"] == "first_person"
+        else {"perspective": "third_person"}
+    )
+    return {
+        "world_id": scope["world"],
+        "branch_id": scope["branch"],
+        "event_id": moment["event"],
+        "scene_id": sc["id"],
+        "revision": sc["revision"],
+        "place": sc["place"],
+        "time": sc.get("daypart") or moment.get("local_time", ""),
+        "camera": camera,
+        "characters": characters,
+        "request": snap["request"],
+        "doc": doc,
+        "compiled": compiled,
+    }
+
+
 def validate_public_body(body: dict, *, require_target: bool = True) -> tuple[str, dict]:
-    """Validate either legacy or lca.scene/1 request body. Returns (schema_tag, body)."""
+    """Validate legacy, lca.scene/1, or visual-snapshot/2 request body. Returns (schema_tag, body)."""
     check(type(body) is dict, "请求须为 JSON 对象", "bad_json")
     if "schema" in body:
+        if body.get("schema") == SNAPSHOT_V2_SCHEMA:
+            return SNAPSHOT_V2_SCHEMA, validate_snapshot_v2_order(body, require_target=require_target)
         return SCENE_SCHEMA, validate_scene_v1(body, require_target=require_target)
     return "legacy", check_request(body)
 
 
 def is_scene_request(body: dict) -> bool:
     return isinstance(body, dict) and body.get("schema") == SCENE_SCHEMA
+
+
+def is_snapshot_v2_request(body: dict) -> bool:
+    return isinstance(body, dict) and body.get("schema") == SNAPSHOT_V2_SCHEMA
+
+
+def is_structured_scene_request(body: dict) -> bool:
+    return isinstance(body, dict) and body.get("schema") in (SCENE_SCHEMA, SNAPSHOT_V2_SCHEMA)

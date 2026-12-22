@@ -158,6 +158,25 @@ class TestAudit(unittest.TestCase):
         with self.assertRaisesRegex(audit.AuditError, "plate_identity"):
             self.verify()
 
+    def test_wrong_scene_or_event_in_intent(self):
+        for rec in self.orders["V3"]:
+            if rec.get("kind") == "order" and rec.get("orderId") == "V3aisle":
+                rec["intent"]["eventId"] = "evt-99"
+        journal(self.folders["V3"], "atelier-orders", self.orders["V3"])
+        with self.assertRaisesRegex(audit.AuditError, "scene_identity"):
+            self.verify()
+
+    def test_swapped_scene_revision_pairing(self):
+        for rec in self.orders["V3"]:
+            if rec.get("kind") == "order":
+                if rec.get("orderId") == "V3aisle":
+                    rec["intent"]["revision"] = 4
+                elif rec.get("orderId") == "V3duo":
+                    rec["intent"]["revision"] = 3
+        journal(self.folders["V3"], "atelier-orders", self.orders["V3"])
+        with self.assertRaisesRegex(audit.AuditError, "scene_identity"):
+            self.verify()
+
     def test_hash_chain(self):
         p = self.folders["V2"] / "atelier-orders.jsonl"
         put(p, p.read_bytes().replace(b"private", b"tampered"))

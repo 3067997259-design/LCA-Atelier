@@ -336,7 +336,15 @@ def normalize(graph, *, complete=False, providers=None):
             if n["type"] == PREFIX + "Pick":
                 # Check both sides of a switch, even if the release probe takes only one.
                 source, _ = links[k, "batch"]
-                batch = nodes[source]
+                origin = source
+                seen_batch = {origin}
+                while nodes[origin]["type"] == PREFIX + "BlindAnonymize":
+                    check((origin, "batch") in links, f"节点 {origin} 的 batch 端口还没接线", "unbound", node=origin)
+                    origin, _ = links[origin, "batch"]
+                    if origin in seen_batch:
+                        break
+                    seen_batch.add(origin)
+                batch = nodes[origin]
                 size = (len(ports(batch, "inputs")) if batch["type"] == PREFIX + "Pair"
                         else batch["data"].get("count"))
                 index = n["data"]["index"]

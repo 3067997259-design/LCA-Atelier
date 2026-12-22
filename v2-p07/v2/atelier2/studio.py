@@ -122,8 +122,8 @@ class Studio:
                    ready=state == "delivered", pending=state in LIVE, step=row["step"],
                    created=row["created"], updated=row["updated"], can_retry=False)
         body = row["body"]
-        if body.get("schema") == scene_contract.SCENE_SCHEMA:
-            out["schema"] = scene_contract.SCENE_SCHEMA
+        if scene_contract.is_structured_scene_request(body):
+            out["schema"] = body["schema"]
             if "target" in body:
                 out["target"] = body["target"]
         if state == "delivered":
@@ -152,9 +152,10 @@ class Studio:
         document = self.db.flow(row["flow"], row["rev"])
         out.update(mode=row["mode"], job=row["job"], flow=row["flow"], flowName=document["name"],
                    rev=row["rev"], parent=row["parent"],
-                   hash=row["bundle"]["lock"]["hash"], request=body["request"],
+                   hash=row["bundle"]["lock"]["hash"],
+                   request=body.get("request") or (body.get("snapshot") or {}).get("request", ""),
                    context=body.get("context", {}), counts=result.get("receipt", {}).get("counts", {}))
-        if body.get("schema") == scene_contract.SCENE_SCHEMA:
+        if scene_contract.is_structured_scene_request(body):
             out["sceneBody"] = body
         if details:
             if row["bundle"]["lock"].get("sourceSelections"):
@@ -182,7 +183,11 @@ class Studio:
         info = graph.describe_graph(bundle["graph"])
         # Conservative mode across ALL reachable branches; never inspect keys or test mode.
         mode = "external" if (info["hasExternalBranch"] or bool(bundle["lock"].get("providers"))) else "local"
-        schemas = ["legacy", scene_contract.SCENE_SCHEMA] if info["supportsScene"] else ["legacy"]
+        schemas = (
+            ["legacy", scene_contract.SCENE_SCHEMA, scene_contract.SNAPSHOT_V2_SCHEMA]
+            if info["supportsScene"]
+            else ["legacy"]
+        )
         return {
             "protocol": scene_contract.PROTOCOL_VERSION,
             "workflow": ALIAS,
@@ -209,6 +214,112 @@ class Studio:
         if new:
             self._schedule(accepted)
         return (202 if new else 200), self._status(accepted, public=True)
+
+    def adopt_debut(self, body, *, run_id=None):
+        """User-confirmed adoption entrypoint solidifying a delivered debut portrait as world_adopted."""
+        check(not self.stopping.is_set(), "服务正在退出", "stopping", 503)
+        fields(
+            body,
+            [
+                "run", "world_id", "branch_id", "external_id", "name",
+                "candidate_id", "candidate_sha256", "adopted",
+                "visualIdentityAnchor", "publicDesc", "purpose", "variant", "notes", "aliases", "tags",
+            ],
+            ["world_id", "branch_id", "external_id", "name", "candidate_id", "candidate_sha256", "adopted"],
+            label="首图定妆采纳",
+        )
+        target_run_id = run_id or body.get("run")
+        check(type(target_run_id) is str and bool(RUN_ID.fullmatch(target_run_id)),
+              "运行号无效。", "not_found", 404)
+        if run_id and body.get("run"):
+            check(body["run"] == run_id, "请求路径与正文运行号不一致。", "candidate_mismatch", 409)
+        check(
+            body.get("adopted") is True
+            and type(body.get("candidate_id")) is str
+            and bool(body["candidate_id"].strip()),
+            "只能固化已经由用户明确采纳的候选图。",
+            "not_adopted",
+            409,
+        )
+        row = self.db.item(target_run_id)
+        check(
+            row["state"] == "delivered" and row.get("result") and row["result"].get("image"),
+            "运行结果未交付，无法固化为首图定妆参考卡。",
+            "not_ready",
+            409,
+        )
+        delivered_sha = row["result"]["image"]["sha256"]
+        check(
+            type(body.get("candidate_sha256")) is str and body["candidate_sha256"] == delivered_sha,
+            "候选图摘要与该运行交付的原图不一致。",
+            "candidate_mismatch",
+            409,
+        )
+
+        # Verify world, branch, and visible character membership from the delivered run's scene payload
+        run_body = row["body"]
+        run_world = None
+        run_branch = None
+        visible_chars: set[str] | None = None
+        if run_body.get("schema") == scene_contract.SNAPSHOT_V2_SCHEMA:
+            proj = scene_contract.project_snapshot_v2_order(run_body)
+            run_world = proj["world_id"]
+            run_branch = proj["branch_id"]
+            visible_chars = {c["id"] for c in proj["characters"] if c.get("visible") is True}
+        elif run_body.get("schema") == scene_contract.SCENE_SCHEMA:
+            sc = run_body["scene"]
+            run_world = sc["world_id"]
+            run_branch = sc["branch_id"]
+            visible_chars = {c["id"] for c in run_body.get("characters", []) if c.get("visible") is True}
+        else:
+            snap = row["bundle"]["lock"].get("scene", {}).get("snapshot", {})
+            if snap:
+                run_world = snap.get("world")
+                run_branch = snap.get("branch")
+
+        check(
+            run_world == body["world_id"] and run_branch == body["branch_id"],
+            "定妆固化请求的世界或分支与原交付运行不匹配。",
+            "scene_scope",
+            409,
+        )
+        if visible_chars is not None:
+            check(
+                body["external_id"] in visible_chars,
+                "目标角色并非原交付画面中的可见出场人物，禁止固化为定妆参考卡。",
+                "scene_scope",
+                409,
+            )
+
+        solidify_params = {
+            "world_id": body["world_id"],
+            "branch_id": body["branch_id"],
+            "external_id": body["external_id"],
+            "name": body["name"],
+            "run": target_run_id,
+            "status": "adopted",
+            "purpose": body.get("purpose", "actor"),
+            "variant": body.get("variant", ""),
+            "notes": body.get("notes") or f"用户已采纳候选 {body['candidate_id']}（运行 {target_run_id}）",
+        }
+        for opt_k in ("visualIdentityAnchor", "publicDesc", "aliases", "tags"):
+            if opt_k in body and body[opt_k] is not None:
+                solidify_params[opt_k] = body[opt_k]
+        res = self.semantic.solidify_character_debut(solidify_params)
+        return {
+            "ok": True,
+            "run": target_run_id,
+            "candidateId": body["candidate_id"],
+            "worldId": body["world_id"],
+            "branchId": body["branch_id"],
+            "externalId": body["external_id"],
+            "entityId": res["entity"]["id"],
+            "bindingId": res["binding"]["id"],
+            "materialId": res["material"]["id"],
+            "materialVersion": res["material"]["version"],
+            "sha256": res["material"]["image"]["sha256"],
+            "scopeMode": res["scopeMode"],
+        }
 
     def status(self, id, *, public=False):
         _id(id)
@@ -355,8 +466,8 @@ class Studio:
         """Local deterministic scene resolution preview (0 external calls)."""
         fields(params, ["body", "flow", "rev", "config"], ["body"])
         body = params["body"]
-        if body.get("schema") == scene_contract.SCENE_SCHEMA:
-            scene_contract.validate_scene_v1(body, require_target=False)
+        if scene_contract.is_structured_scene_request(body):
+            scene_contract.validate_public_body(body, require_target=False)
         else:
             check_request(body)
         id_cfg, ret_cfg, cmp_cfg = {}, {}, {}
@@ -473,7 +584,8 @@ class Studio:
         can_publish = not uncovered
         payload.update(
             external=external, mode="external" if external else "local",
-            schemas=["legacy", scene_contract.SCENE_SCHEMA] if info["supportsScene"] else ["legacy"],
+            schemas=(["legacy", scene_contract.SCENE_SCHEMA, scene_contract.SNAPSHOT_V2_SCHEMA]
+                     if info["supportsScene"] else ["legacy"]),
             outbound=impact, canPublish=can_publish, uncovered=uncovered,
             scopeDiff=scope_diff,
             releaseScopeHash=release_scope["manifestHash"] if release_scope else "",
@@ -587,7 +699,7 @@ class Studio:
                   "工作台镜头不能与其他请求混用。")
             body = None
         elif params.get("sceneBody") is not None:
-            body = scene_contract.validate_scene_v1(params["sceneBody"], require_target=False)
+            _, body = scene_contract.validate_public_body(params["sceneBody"], require_target=False)
         else:
             check("request" in params, "需要 request 或 sceneBody。")
             body = check_request({k: v for k, v in params.items() if k in ("request", "context")})
@@ -725,6 +837,7 @@ class Studio:
             "/api/semantic/binding": self.semantic.save_binding,
             "/api/semantic/import-pack": self.semantic.import_pack,
             "/api/semantic/register-run": self.semantic.register_run_candidate,
+            "/api/semantic/adopt-debut": self.adopt_debut,
             "/api/semantic/resolve": self.resolve_preview,
             "/api/module/encapsulate": self.encapsulate_module,
             "/api/blind/create": self.experiments.create_blind,

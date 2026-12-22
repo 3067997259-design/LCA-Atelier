@@ -1085,6 +1085,34 @@ def format_ref_order_line(refs_items: list[dict]) -> str:
     return "参考图顺序：" + "；".join(parts)
 
 
+def format_actual_ref_order_line(
+    refs_items: list[dict],
+    *,
+    use_draft: bool = False,
+    draft_order: str = "draft-first",
+    use_mask: bool = False,
+) -> str:
+    """Format the auto-generated reference table matching actual sent attachment slot numbers."""
+    ordered: list[tuple[str, str]] = []
+    draft_entry = ("构图底稿", "本轮待精修底稿")
+    if use_draft and draft_order == "draft-first":
+        ordered.append(draft_entry)
+    for r in refs_items:
+        p_lbl = purpose_label(r["purpose"])
+        ename = r.get("entity_name") or r.get("label", "")
+        r_lbl = r.get("roleLabel") or r.get("role_label") or ""
+        detail = f"{ename}（{r_lbl}）" if (ename and r_lbl) else (r_lbl or ename)
+        ordered.append((p_lbl, detail))
+    if use_draft and draft_order != "draft-first":
+        ordered.append(draft_entry)
+    if use_mask:
+        ordered.append(("局部重绘遮罩", "仅白色区域允许重绘，黑色区域保持原图"))
+    if not ordered:
+        return ""
+    parts = [f"参考图 {idx}（{p_lbl}）= {detail}" for idx, (p_lbl, detail) in enumerate(ordered, 1)]
+    return "参考图顺序：" + "；".join(parts)
+
+
 def filter_refs_subset(
     refs_items: list[dict],
     shot_text: str = "",
@@ -1122,11 +1150,17 @@ def filter_refs_subset(
         return filtered, shot_text
 
     new_line = format_ref_order_line(filtered)
+    old_line = format_ref_order_line(refs_items)
+    if old_line:
+        before, found, after = ("\n" + shot_text + "\n").rpartition("\n" + old_line + "\n")
+        if found:
+            rebuilt = (before + ("\n" + new_line if new_line else "") + "\n" + after).strip("\n")
+            return filtered, rebuilt
     lines = shot_text.splitlines()
     replaced = False
     out_lines = []
     for ln in lines:
-        if ln.startswith("参考图顺序："):
+        if ln.startswith("参考图顺序：参考图 1（"):
             if new_line:
                 out_lines.append(new_line)
             replaced = True

@@ -126,12 +126,36 @@ def rich_inline_labels(
     return [f"参考图 {idx}（{desc}）：" for idx, desc in enumerate(ordered, 1)]
 
 
+def align_ref_order_in_text(spec: dict, text: str) -> str:
+    """Re-index ONLY the auto-generated `参考图顺序：` line when draft/mask shifts sent slot numbers."""
+    if spec.get("kind") not in ("image", "edit", "vision_text"):
+        return text
+    use_draft = bool(spec.get("useDraft") or spec.get("useImage"))
+    use_mask = bool(spec.get("useMask") and spec.get("protocol") == capabilities.GOOGLE)
+    if not (use_draft or use_mask):
+        return text
+    refs = spec.get("refs") or []
+    unshifted = semantics.format_ref_order_line(refs)
+    actual = semantics.format_actual_ref_order_line(
+        refs,
+        use_draft=use_draft,
+        draft_order=spec.get("draftOrder", "draft-first"),
+        use_mask=use_mask,
+    )
+    if unshifted:
+        before, found, after = ("\n" + text + "\n").rpartition("\n" + unshifted + "\n")
+        if found:
+            return (before + ("\n" + actual if actual else "") + "\n" + after).strip("\n")
+    return text
+
+
 def assemble(spec, text, body):
     """Compute exactly the fields sent to a provider. Never forward context or scene JSON wholesale."""
     keys = spec["contextKeys"]
     context = body.get("context", {}) if isinstance(body, dict) else {}
     subset = {k: context[k] for k in keys if k in context}
-    prompt = spec["pattern"].replace("{text}", text)
+    aligned_text = align_ref_order_in_text(spec, text)
+    prompt = spec["pattern"].replace("{text}", aligned_text)
     neg = (spec.get("negativePrompt") or "").strip()
     neg_block = f"【负面排除约束（严禁出现）】\n{neg}" if neg else ""
     parts = [spec["prefix"], prompt, neg_block, encode(subset) if subset else ""]

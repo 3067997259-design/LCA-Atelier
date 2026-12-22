@@ -138,6 +138,21 @@ def request(ctx, data, values):
 
 @action("SceneInput")
 def scene_input(ctx, data, values):
+    if ctx.body.get("schema") == "visual-snapshot/2":
+        from .scene_contract import project_snapshot_v2_order
+        projected = project_snapshot_v2_order(ctx.body)
+        ctx.note["world"] = projected["world_id"]
+        ctx.note["structured"] = True
+        ctx.note["schema"] = "visual-snapshot/2"
+        return {
+            "scene": {"kind": "scene", "body": ctx.body, "defaultWorld": data.get("defaultWorld", "demo")},
+            "text": {
+                "kind": "text",
+                "text": projected["compiled"]["director"],
+                "refs": [],
+                "notes": [],
+            },
+        }
     ctx.note["world"] = (ctx.body.get("scene") or {}).get("world_id") or data.get("defaultWorld", "demo")
     ctx.note["structured"] = ctx.body.get("schema") == "lca.scene/1"
     return {
@@ -693,10 +708,23 @@ def blind_anonymize(ctx, data, values):
 def vision_judge(ctx, data, values):
     batch = values["batch"]
     aliases, alias_to_idx = review_guard.verify_batch(batch, ctx.archive, ctx.body)
+    prompt_port = values.get("text")
+    if ctx.body.get("schema") == "visual-snapshot/2":
+        res = ctx.order_resolution or {}
+        compiled_v2 = res.get("compiledSnapshotV2")
+        if compiled_v2 is None:
+            from .scene_contract import project_snapshot_v2_order
+            compiled_v2 = project_snapshot_v2_order(ctx.body)["compiled"]
+        judge_text = compiled_v2["judge"]
+        ctx.note["snapshotV2JudgeText"] = judge_text
+        if prompt_port is None:
+            prompt_port = {"kind": "text", "text": judge_text, "refs": [], "notes": []}
+        elif judge_text not in (prompt_port.get("text") or ""):
+            prompt_port = {**prompt_port, "text": (prompt_port.get("text") or "") + "\n\n" + judge_text}
     if data.get("judgeMode") == "model":
         votes = ctx.providers.invoke_vision_judge(
             ctx, batch, data, aliases, alias_to_idx,
-            prompt_port=values.get("text"), refs_port=values.get("refs"),
+            prompt_port=prompt_port, refs_port=values.get("refs"),
         )
     else:
         profile = data.get("localProfile", "balanced")

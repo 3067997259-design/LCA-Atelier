@@ -672,6 +672,168 @@ class SemanticLibrary:
         })
         return {"material": mat, "binding": binding}
 
+    def solidify_character_debut(self, params: dict) -> dict:
+        """Solidify an author-adopted debut portrait as a world-scoped `world_adopted` character reference card.
+
+        Locks the newly emerged resident's unique face, build, posture, and attire into `SemanticLibrary`
+        under `status="adopted"` (or `"default"`) so subsequent scenes in the same world preserve identity.
+        """
+        fields(
+            params,
+            [
+                "world_id", "external_id", "branch_id", "name", "entity_id",
+                "visualIdentityAnchor", "publicDesc", "aliases", "tags",
+                "run", "image_data", "material_id", "material_version",
+                "purpose", "variant", "status", "label", "notes",
+            ],
+            ["world_id", "external_id", "name"],
+            label="首图定妆固化",
+        )
+        world_id = _ext_id_check(params["world_id"], "世界 ID")
+        external_id = _ext_id_check(params["external_id"], "外部角色 ID")
+        branch_id = _ext_id_check(params.get("branch_id", ""), "分支 ID", allow_empty=True)
+        name = text_value(params["name"], 64, "角色名称").strip()
+        purpose = params.get("purpose", "actor")
+        check(_allowed_purpose_for_kind("character", purpose), "角色定妆参考用途无效")
+        variant = _ext_id_check(params.get("variant", ""), "服装/变体", allow_empty=True)
+        status = params.get("status", "adopted")
+        check(status in ("adopted", "default"), "首图定妆固化状态须为 adopted 或 default")
+
+        # Build concise geometric public description from visualIdentityAnchor if provided
+        anchor = params.get("visualIdentityAnchor")
+        anchor_desc = ""
+        if anchor is not None:
+            check(type(anchor) is dict, "visualIdentityAnchor 须为对象")
+            f = anchor.get("facialBoneAndFeatures") or {}
+            s = anchor.get("somaticAndPose") or {}
+            a = anchor.get("layeredAttireAndValueBlock") or {}
+            parts = [
+                f"骨相:{f.get('jawDescription', '')}/{f.get('browEyeDescription', '')}/{f.get('skinAndLocalMark', '')}",
+                f"发型:{f.get('hairFunctionalReason', '')}",
+                f"体态:{s.get('standingHeightCm', '')}cm {s.get('buildDescription', '')} {s.get('staticWeightBias', '')}",
+                f"衣着:{a.get('outerLayer', '')}/{a.get('midOrBaseLayer', '')}/{a.get('footwearAndLower', '')} 明度:{a.get('luminanceDescription', '')}",
+            ]
+            if a.get("groundedCostumeNote"):
+                parts.append(f"日常语境:{a['groundedCostumeNote']}")
+            anchor_desc = "；".join(p for p in parts if p.split(":", 1)[-1].strip())[:512]
+
+        public_desc = (params.get("publicDesc") or anchor_desc).strip()[:512]
+
+        # Resolve or create the world-scoped semantic character entity
+        with self.db.tx(False) as tx:
+            existing = None
+            if params.get("entity_id"):
+                existing = get_entity(self.db, tx, identifier(params["entity_id"], "实体 ID"), optional=True)
+            if existing is None:
+                for ent in list_entities(self.db, tx, world_id=world_id, kind="character"):
+                    if any(
+                        m["externalId"] == external_id and m["branchId"] == branch_id
+                        for m in ent.get("externalMappings", [])
+                    ):
+                        existing = ent
+                        break
+
+        merged_mappings = list(existing.get("externalMappings", [])) if existing else []
+        if not any(m["externalId"] == external_id and m["branchId"] == branch_id for m in merged_mappings):
+            merged_mappings.append({"externalId": external_id, "branchId": branch_id})
+
+        merged_tags = list(existing.get("tags", [])) if existing else []
+        for tag in ["world_adopted_debut", "modern_slice_of_life", *(params.get("tags") or [])]:
+            if tag and tag not in merged_tags:
+                merged_tags.append(tag)
+
+        entity_payload: dict[str, Any] = {
+            "kind": "character",
+            "world_id": world_id,
+            "name": name,
+            "aliases": list(params.get("aliases") or (existing.get("aliases", []) if existing else [])),
+            "tags": merged_tags[:24],
+            "publicDesc": public_desc or (existing.get("publicDesc", "") if existing else ""),
+            "allowPublicDesc": bool(public_desc or (existing and existing.get("allowPublicDesc"))),
+            "externalMappings": merged_mappings,
+            "source": "debut_solidified",
+            "enabled": True,
+        }
+        scope_hash = digest([world_id, branch_id, external_id])[:12]
+        if existing is not None:
+            entity_payload["id"] = existing["id"]
+            entity_payload["rev"] = existing["rev"]
+        elif params.get("entity_id"):
+            entity_payload["id"] = params["entity_id"]
+        else:
+            safe_ext = re.sub(r"[^A-Za-z0-9_-]+", "_", external_id).strip("_-")[:18] or "actor"
+            entity_payload["id"] = f"char_{safe_ext}_{scope_hash}"
+
+        entity = self.save_entity(entity_payload)
+
+        # Resolve material from delivered run, inline base64 image_data, or existing material_id
+        source_run_id = ""
+        if params.get("run"):
+            run = self.db.item(params["run"])
+            check(
+                run["state"] == "delivered" and run["result"] and run["result"].get("image"),
+                "只能固化已交付运行结果的图像为定妆参考卡",
+                "not_ready",
+                409,
+            )
+            snapshot = run["bundle"]["lock"].get("scene", {}).get("snapshot", {})
+            public_scene = run["body"].get("scene", {})
+            snap_v2 = run["body"].get("snapshot", {}) if isinstance(run["body"].get("snapshot"), dict) else {}
+            run_scope = (
+                snapshot.get("world")
+                or public_scene.get("world_id")
+                or (snap_v2.get("scope") or {}).get("world")
+            )
+            if run_scope:
+                check(run_scope == world_id, "定妆图只可固化到原镜头所在世界。", "scene_scope", 409)
+            raw = self.archive.data(run["result"]["image"])
+            import base64
+            mat = self.providers.import_material({
+                "id": params.get("material_id") or f"debut_{scope_hash}_{run['id'][:8]}"[:48],
+                "label": params.get("label") or f"{name} · 首图定妆参考卡",
+                "purpose": purpose,
+                "data": base64.b64encode(raw).decode("ascii"),
+            })
+            source_run_id = run["id"]
+        elif params.get("image_data"):
+            mat = self.providers.import_material({
+                "id": params.get("material_id") or f"debut_{scope_hash}_{uid()[:6]}"[:48],
+                "label": params.get("label") or f"{name} · 首图定妆参考卡",
+                "purpose": purpose,
+                "data": params["image_data"],
+            })
+        else:
+            mat_id = identifier(params.get("material_id"), "素材 ID")
+            with self.db.tx(False) as tx:
+                mat_ver = params.get("material_version")
+                if mat_ver is None:
+                    row = tx.execute("SELECT max(version) FROM materials WHERE id=?", (mat_id,)).fetchone()
+                    check(row and row[0] is not None, f"未找到素材 {mat_id}", "material_missing", 404)
+                    mat_ver = row[0]
+                mat = material(self.db, tx, mat_id, mat_ver)
+
+        binding = self.save_binding({
+            "entity_id": entity["id"],
+            "entity_rev": entity["rev"],
+            "material_id": mat["id"],
+            "material_version": mat["version"],
+            "purpose": purpose,
+            "variant": variant,
+            "status": status,
+            "priority": 90,
+            "conditions": {"branchId": branch_id} if branch_id else {},
+            "source": "debut_solidified",
+            "sourceRun": source_run_id,
+            "roleLabel": "首次登场定妆参考卡（同册 world_adopted 锁定）",
+            "notes": params.get("notes", ""),
+        })
+        return {
+            "entity": entity,
+            "material": mat,
+            "binding": binding,
+            "scopeMode": "world_adopted",
+        }
+
     def entity_history(self, entity_id: str) -> dict:
         with self.db.tx(False) as tx:
             return {"id": entity_id, "versions": entity_history(self.db, tx, entity_id)}
@@ -1285,9 +1447,24 @@ def resolve_scene(
     consents: dict[str, dict] = scope.get("consents", {})
 
     request_text: str = body.get("request", "")
-    is_structured = body.get("schema") == SCENE_SCHEMA
+    is_snapshot_v2 = body.get("schema") == "visual-snapshot/2"
+    is_structured = body.get("schema") == SCENE_SCHEMA or is_snapshot_v2
+    compiled_v2: dict | None = None
 
-    if is_structured:
+    if is_snapshot_v2:
+        from .scene_contract import project_snapshot_v2_order
+        projected_v2 = project_snapshot_v2_order(body)
+        compiled_v2 = projected_v2["compiled"]
+        request_text = compiled_v2["draw"]
+        world_id = projected_v2["world_id"]
+        branch_id = projected_v2["branch_id"]
+        cam = projected_v2["camera"]
+        perspective = cam["perspective"]
+        observer_ext = cam.get("observer")
+        place_ext = projected_v2["place"]
+        scene_time = projected_v2["time"]
+        chars = projected_v2["characters"]
+    elif body.get("schema") == SCENE_SCHEMA:
         sc = body["scene"]
         cam = body["camera"]
         chars = body["characters"]
@@ -2098,6 +2275,14 @@ def resolve_scene(
         "shotText": shot_text,
         "blocking": blocking,
     })
+    if compiled_v2 is not None:
+        out["compiledSnapshotV2"] = {
+            "director": compiled_v2["director"],
+            "draw": compiled_v2["draw"],
+            "judge": compiled_v2["judge"],
+            "checks": compiled_v2["checks"],
+            "digest": compiled_v2["digest"],
+        }
     return out
 
 
