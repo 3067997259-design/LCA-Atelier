@@ -226,6 +226,15 @@ class TestSnapshotV2Import(unittest.TestCase):
             any(c["required"] and "灵巧窄下颌" in c["text"] for c in compiled["checks"])
         )
 
+        explicit_bone = "动漫社外拍女大学生骨相五官：保留镜头指定的窄下颌"
+        src["shot"]["must_constraints"].append(explicit_bone)
+        partial = compile_scene(import_snapshot_v2(src))
+        required_text = [c["text"] for c in partial["checks"] if c["required"]]
+        self.assertTrue(any(explicit_bone in rule for rule in required_text))
+        self.assertFalse(any("灵巧窄下颌" in rule for rule in required_text))
+        for missing_category in ("体格重心", "衣着与明度", "现代日常番自洽语境"):
+            self.assertTrue(any(missing_category in rule for rule in required_text), missing_category)
+
     def test_solidify_character_debut_binds_world_adopted_reference_for_next_scenes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
