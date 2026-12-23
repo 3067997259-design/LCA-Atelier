@@ -676,6 +676,79 @@ class TestSnapshotV2Import(unittest.TestCase):
             finally:
                 app.close()
 
+    def test_render_cli_adopt_debut_with_body_stdin_subprocess(self):
+        """Regression for Stage 3A: render.py must accept --adopt-debut <runId> --body-stdin --json without mutually-exclusive deadlock."""
+        import importlib.util
+        import io
+        import json
+        import os
+        from unittest.mock import patch
+        from atelier2 import common
+
+        render_path = Path(__file__).resolve().parents[1] / "render.py"
+        spec = importlib.util.spec_from_file_location("render_cli_s3", render_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        fake_run_id = "0123456789abcdef0123456789abcdef"
+        fake_payload = {
+            "adopted": True,
+            "candidate_id": "cand_s3_01",
+            "candidate_sha256": "a" * 64,
+            "world_id": "local",
+            "branch_id": "main",
+            "external_id": "resident_9",
+            "name": "海堤潮位观测员",
+        }
+
+        class FakeClient:
+            def __init__(self, home, deadline):
+                self.home = home
+
+            def get_or_submit(self, path, *, body=None, key=None, image=False, expect_statuses=None):
+                assert path == f"/v1/renders/{fake_run_id}/adopt-debut"
+                assert expect_statuses == (200,)
+                decoded = json.loads(body.decode("utf-8"))
+                assert decoded["external_id"] == "resident_9"
+                return 200, {
+                    "ok": True,
+                    "run": fake_run_id,
+                    "entityId": "char_resident_9_abc123",
+                    "materialId": "debut_abc123_01234567",
+                    "bindingId": "bind_abc123",
+                    "scopeMode": "world_adopted",
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "studio"
+            home.mkdir()
+            common.mark_edition(home)
+
+            raw_bytes = json.dumps(fake_payload, ensure_ascii=False).encode("utf-8")
+            fake_stdin = type("FakeStdin", (), {"buffer": io.BytesIO(raw_bytes), "isatty": lambda self: False})()
+            out_buf = io.StringIO()
+            with (
+                patch.dict(os.environ, {"ATELIER_V2_HOME": str(home)}),
+                patch.object(mod, "Client", FakeClient),
+                patch.object(sys, "stdin", fake_stdin),
+                patch.object(sys, "stdout", out_buf),
+            ):
+                rc = mod.main(["--adopt-debut", fake_run_id, "--body-stdin", "--timeout", "8", "--json"])
+            self.assertEqual(rc, 0)
+            receipt = json.loads(out_buf.getvalue().strip())
+            self.assertTrue(receipt["ok"])
+            self.assertEqual(receipt["http"], 200)
+            self.assertEqual(receipt["adoption"]["materialId"], "debut_abc123_01234567")
+
+            # Mixing --adopt-debut with --capabilities or missing --body-stdin must still fail with exit code 2
+            out_err = io.StringIO()
+            with (
+                patch.dict(os.environ, {"ATELIER_V2_HOME": str(home)}),
+                patch.object(sys, "stdout", out_err),
+            ):
+                rc_bad = mod.main(["--adopt-debut", fake_run_id, "--json"])
+            self.assertEqual(rc_bad, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

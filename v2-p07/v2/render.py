@@ -571,7 +571,8 @@ def run(args, receipt):
     if args.adopt_debut is not None:
         if (not args.body_stdin or not JOB.fullmatch(args.adopt_debut) or args.lookup
                 or args.submit_only or args.save is not None or args.out is not None
-                or args.key is not None or args.id is not None or args.status is not None):
+                or args.key is not None or args.id is not None or args.status is not None
+                or args.request is not None or args.capabilities):
             raise Problem(2, "args", "--adopt-debut 需配合 32 位运行号与 --body-stdin 使用。")
         try:
             raw = sys.stdin.buffer.read(MAX_BODY + 1)
@@ -715,9 +716,9 @@ def main(argv):
     source.add_argument("request", nargs="?", help="输入一句话，例如「今天的图书馆，蓝色书签 0731」")
     source.add_argument("--id", help="只领取已有运行，不再提交")
     source.add_argument("--status", metavar="ID", help="按运行号查一次状态，不等图、不下载")
-    source.add_argument("--body-stdin", action="store_true", help="从标准输入读取 UTF-8 JSON（legacy 或 lca.scene/1）")
+    source.add_argument("--body-stdin", action="store_true", help="从标准输入读取 UTF-8 JSON（legacy、lca.scene/1 或 visual-snapshot/2）")
     source.add_argument("--capabilities", action="store_true", help="只读查询公开入口能力与 target 条件")
-    source.add_argument("--adopt-debut", metavar="ID", help="按已采纳的 32 位运行号提交首图定妆固化（需 --body-stdin）")
+    parser.add_argument("--adopt-debut", metavar="ID", help="按已采纳的 32 位运行号提交首图定妆固化（需配合 --body-stdin）")
     parser.add_argument("--lookup", action="store_true", help="按原键与原正文只读核对已有订单（绝不新建）")
     parser.add_argument("--submit-only", action="store_true", help="拿到运行号即返回，不等待或下载")
     parser.add_argument("--save", metavar="DIR", help="发送前在新目录中明文保存正文和幂等键，受理后另存回执")
@@ -754,6 +755,9 @@ def main(argv):
         caps = receipt["capabilities"]
         t = caps["target"]
         print(f"协议 {caps['protocol']}　格式 {','.join(caps['schemas'])}　目标 {t['release']}#e{t['epoch']} ({t['mode']})")
+    elif result == 0 and "adoption" in receipt:
+        a = receipt["adoption"]
+        print(f"已固化首图定妆　{a.get('entityId', '')} / {a.get('materialId', '')}")
     elif result == 0 and "path" not in receipt:
         print(f"状态　{receipt['state']}　未下载图片")
         print(f"查一次状态　Render.cmd --status {receipt['id']}\n领取原单　Render.cmd --id {receipt['id']}")
