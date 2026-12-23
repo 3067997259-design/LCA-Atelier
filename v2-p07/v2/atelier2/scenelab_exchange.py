@@ -282,10 +282,13 @@ def _format_visual_identity_anchor(name, anchor, path):
     if costume_note is not None:
         costume_note = text_value(costume_note, 200, path + "/layeredAttireAndValueBlock/groundedCostumeNote", empty=True)
 
-    anti_forbid = []
+    raw_anti = []
     if "antiClicheForbid" in anchor and anchor["antiClicheForbid"] is not None:
         for fi, item in enumerate(sequence(anchor["antiClicheForbid"], 16, path + "/antiClicheForbid")):
-            anti_forbid.append(text_value(item, 160, f"{path}/antiClicheForbid/{fi}"))
+            clean_item = text_value(item, 160, f"{path}/antiClicheForbid/{fi}").strip()
+            if clean_item and clean_item not in raw_anti:
+                raw_anti.append(clean_item)
+    anti_forbid = [f"{name}禁套俗套或越界特征：{'、'.join(raw_anti)}"[:320]] if raw_anti else []
 
     pose_suffix = f"（姿态原语{pose_code}）" if pose_code else ""
     marks_text = f"；生活旧化：{'、'.join(marks)}" if marks else ""
@@ -532,10 +535,17 @@ def import_snapshot_v2(src):
                 )[:512]
                 rec["appearance"] = combined_app
                 if vis:
-                    for rule in anchor_compiled["must"]:
-                        _add_must(rule)
-                    for item in anchor_compiled["forbid"]:
-                        _add_forbid(item)
+                    already_in_must = any(
+                        m.startswith((f"{rec['name']}骨相", f"{rec['name']}体格", f"{rec['name']}衣着"))
+                        for m in must
+                    )
+                    if not already_in_must:
+                        for rule in anchor_compiled["must"]:
+                            _add_must(rule)
+                    already_in_forbid = any(fb.startswith(f"{rec['name']}禁") for fb in forbid)
+                    if not already_in_forbid:
+                        for item in anchor_compiled["forbid"]:
+                            _add_forbid(item)
             elif appearance:
                 rec["appearance"] = appearance
             people.append(rec)
