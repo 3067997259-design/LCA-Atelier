@@ -39,6 +39,7 @@ from .provider_data import (
     valid_purpose,
     verified,
 )
+from . import acg_layout
 from .scene_contract import EXT_ID, SCENE_SCHEMA
 
 RULE_VERSION = "m26.resolve/1"
@@ -342,7 +343,7 @@ class SemanticLibrary:
             "id", "rev", "kind", "world_id", "name", "aliases", "tags",
             "publicDesc", "allowPublicDesc", "privateNotes", "enabled",
             "source", "externalMappings", "strictBranch",
-            "defaultVariant", "defaultOutingVariant", "closeupHints",
+            "defaultVariant", "defaultOutingVariant", "closeupHints", "visualSpec",
         ]
         fields(params, allowed, label="语义实体")
         check("enabled" not in params or type(params["enabled"]) is bool, "启用状态须为布尔值")
@@ -360,7 +361,7 @@ class SemanticLibrary:
                 base_payload = {
                     "aliases": [], "tags": [], "publicDesc": "", "allowPublicDesc": False,
                     "privateNotes": "", "source": "author", "externalMappings": [], "strictBranch": False,
-                    "defaultVariant": "", "defaultOutingVariant": "", "closeupHints": [],
+                    "defaultVariant": "", "defaultOutingVariant": "", "closeupHints": [], "visualSpec": {},
                 }
                 enabled = bool(params.get("enabled", True))
             else:
@@ -385,6 +386,7 @@ class SemanticLibrary:
                     "defaultVariant": old.get("defaultVariant", ""),
                     "defaultOutingVariant": old.get("defaultOutingVariant", ""),
                     "closeupHints": old.get("closeupHints", []),
+                    "visualSpec": old.get("visualSpec", {}),
                 }
                 enabled = bool(params["enabled"]) if "enabled" in params else old["enabled"]
 
@@ -414,6 +416,8 @@ class SemanticLibrary:
                 )
             if "closeupHints" in params:
                 base_payload["closeupHints"] = _clean_list(params["closeupHints"], "近景触发词", limit=24, item_len=24)
+            if "visualSpec" in params:
+                base_payload["visualSpec"] = acg_layout.clean_visual_spec(params["visualSpec"], kind)
 
             # Enforce unique (world_id, kind, externalId, branchId) across active entities
             existing_all = list_entities(self.db, tx, world_id=world_id, kind=kind)
@@ -1177,7 +1181,7 @@ def check_live_revocations(db, tx, resolved: dict, external_connections: list[di
 
     live = build_live_scope(db, tx)
     described = {field.get("entity_id") for field in resolved.get("projectedFields", [])
-                 if field["source"].endswith(".publicDesc")}
+                 if field["source"].endswith((".publicDesc", ".visualSpec"))}
     for ent_ref in resolved.get("resolvedEntities", []):
         eid = ent_ref.get("entity_id")
         if not eid:
@@ -1450,11 +1454,13 @@ def resolve_scene(
     is_snapshot_v2 = body.get("schema") == "visual-snapshot/2"
     is_structured = body.get("schema") == SCENE_SCHEMA or is_snapshot_v2
     compiled_v2: dict | None = None
+    v2_doc: dict | None = None
 
     if is_snapshot_v2:
         from .scene_contract import project_snapshot_v2_order
         projected_v2 = project_snapshot_v2_order(body)
         compiled_v2 = projected_v2["compiled"]
+        v2_doc = projected_v2["doc"]
         request_text = compiled_v2["draw"]
         world_id = projected_v2["world_id"]
         branch_id = projected_v2["branch_id"]
@@ -1526,6 +1532,7 @@ def resolve_scene(
     observer_entity_id: str | None = None
     observer_name: str = ""
     visible_char_slots: list[dict] = []
+    unregistered_char_slots: list[dict] = []
     place_slot: dict | None = None
 
     # --- Step 1: Identity Resolution ---
@@ -1575,9 +1582,15 @@ def resolve_scene(
                 reason = "unregistered_branch" if via == "unregistered_branch" else "unregistered_character"
                 msg = (f"角色 {cid} 未在分支 {branch_id} 登记" if reason == "unregistered_branch"
                        else f"角色 {cid} 未在世界 {world_id} 登记或不在发布允许范围内")
+                pol_actor = ret_cfg.get("missingActor", "stop")
                 missing.append({"slot": f"character:{cid}", "kind": "character", "externalId": cid,
-                                "reason": reason, "detail": msg, "policy": ret_cfg.get("missingActor", "stop")})
-                if ret_cfg.get("missingActor", "stop") == "stop" and blocking is None:
+                                "reason": reason, "detail": msg, "policy": pol_actor})
+                if pol_actor == "describe":
+                    unregistered_char_slots.append({
+                        "slot": f"character:{cid}", "externalId": cid,
+                        "action": ch.get("action", ""), "entity": None,
+                    })
+                elif pol_actor == "stop" and blocking is None:
                     blocking = {"code": "asset_unavailable", "error": msg}
                 continue
             if ent["id"] == observer_entity_id or any(slot["entity_id"] == ent["id"] for slot in visible_char_slots):
@@ -2203,6 +2216,21 @@ def resolve_scene(
                 local_only.append({"kind": "publicDesc_blocked", "entity_id": ent["id"], "name": ent["name"],
                                    "reason": "未开启描述外发开关，描述文字仅留在本机"})
 
+    acg_info = acg_layout.compile_acg_layout(
+        request_text=request_text,
+        camera_mode=cmp_cfg.get("cameraPreset", "off"),
+        project_visual_spec=bool(cmp_cfg.get("projectVisualSpec", False)),
+        visible_char_slots=[*visible_char_slots, *unregistered_char_slots],
+        place_slot=place_slot,
+        place_hint=place_slot["name"] if place_slot else (place_ext or ""),
+        fixed_slots=fixed_slots,
+        snapshot_v2_doc=v2_doc,
+    )
+    if acg_info is not None:
+        proj_lines.extend(acg_info["drawLines"])
+        projected_fields.extend(acg_info["projectedFields"])
+        local_only.extend(acg_info["localOnly"])
+
     if cmp_cfg.get("projectRefOrder", True) and raw_selected:
         line = format_ref_order_line(raw_selected)
         proj_lines.append(line)
@@ -2268,13 +2296,20 @@ def resolve_scene(
         },
         "blockingFault": blocking,
     }
-    out["resolutionHash"] = digest({
+    hash_payload = {
         "ruleVersion": RULE_VERSION,
         "sceneMeta": out["sceneMeta"],
         "selectedRefs": [(r["material_id"], r["material_version"], r["purpose"], r["sha256"]) for r in raw_selected],
         "shotText": shot_text,
         "blocking": blocking,
-    })
+    }
+    if acg_info is not None:
+        out["acgLayout"] = acg_info
+        hash_payload["acgLayout"] = {
+            "preset": acg_info["preset"],
+            "seatRubricPatches": acg_info["seatRubricPatches"],
+        }
+    out["resolutionHash"] = digest(hash_payload)
     if compiled_v2 is not None:
         out["compiledSnapshotV2"] = {
             "director": compiled_v2["director"],

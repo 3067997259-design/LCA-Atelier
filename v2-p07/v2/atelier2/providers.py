@@ -2199,14 +2199,17 @@ class Providers(Registry):
         cand_blobs = [_downscale_png_bytes(im, max_side) for im in cand_ims]
 
         prompt_context = ""
+        acg_patches: dict[str, str] = {}
         if spec.get("usePrompt"):
             check(prompt_port is not None and type(prompt_port.get("text")) is str,
                   "评委题面约束端口缺少有效文字输入。", "bad_text", 409)
             prompt_context = prompt_port["text"].strip()
+            acg_src = prompt_port.get("acgLayout") or (ctx.order_resolution or {}).get("acgLayout") or {}
+            acg_patches = acg_src.get("seatRubricPatches") or {}
 
         seats_out = []
         ref_thumbs_cache = None
-        for node, s_spec in actions:
+        for seat_idx, (node, s_spec) in enumerate(actions, 1):
             with self.db.tx(False) as tx:
                 raw_peek = tx.execute(
                     "SELECT * FROM external_actions WHERE run=? AND node=?", (ctx.run, node)
@@ -2238,6 +2241,10 @@ class Providers(Registry):
             labels = outbound.rich_inline_labels([r for _, r in seat_refs], aliases=aliases, include_variant=False)
 
             seat_rubric = s_spec.get("rubric") or spec.get("rubric", "从身份一致、构图与氛围综合打分。")
+            seat_key = "seat1" if rejudge else f"seat{seat_idx}"
+            s_patch = acg_patches.get(seat_key, "")
+            if s_patch and s_patch not in seat_rubric:
+                seat_rubric = f"{seat_rubric}\n{s_patch}"
             prompt_lines = [
                 f"请对以下匿名候选图（代号：{', '.join(aliases)}，依次对应前 {len(cand_blobs)} 张附图）独立严格评审。"
             ]

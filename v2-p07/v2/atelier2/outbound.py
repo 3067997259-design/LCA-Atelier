@@ -498,9 +498,13 @@ def project(graph, lock, body, stop=None, *, resolution=None):
                 elif not spec.get("usePrompt"):
                     note_parts.append("不附原题文字。")
                 aliases = preview_aliases(key)
+                acg_patches = (((resolution or {}).get("acgLayout") or {}).get("seatRubricPatches") or {})
                 for idx, seat in enumerate(seats, 1):
                     notes = f"候选后附 {len(j_refs)} 张对照图" if seat.get("sendRefs") and j_refs else "不附对照图"
-                    note_parts.append(f"第 {idx} 席 · {notes}\n{seat.get('rubric') or spec.get('rubric', '')}")
+                    base_rub = seat.get("rubric") or spec.get("rubric", "")
+                    s_patch = acg_patches.get(f"seat{idx}", "") if spec.get("usePrompt") else ""
+                    eff_rub = f"{base_rub}\n{s_patch}" if (s_patch and s_patch not in base_rub) else base_rub
+                    note_parts.append(f"第 {idx} 席 · {notes}\n{eff_rub}")
                     if aliases:
                         labels = rich_inline_labels(j_refs if seat.get("sendRefs") else [],
                                                     aliases=aliases, include_variant=False)

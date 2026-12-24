@@ -53,6 +53,19 @@ def _parse_mappings(items: list[str]) -> list[dict]:
     return out
 
 
+def _resolve_cli_visual_spec(args, *, kind: str | None = None) -> dict | None:
+    if getattr(args, "visual_preset", None):
+        from .acg_layout import canonical_visual_spec
+        return canonical_visual_spec(args.visual_preset, kind=kind)
+    if getattr(args, "visual_spec_file", None):
+        return _read_json_input(args.visual_spec_file, False)
+    if getattr(args, "visual_spec", None) is not None:
+        obj = parse(args.visual_spec.encode("utf-8"))
+        check(type(obj) is dict, "--visual-spec 须为 JSON 对象", "bad_json")
+        return obj
+    return None
+
+
 def register(command, number):
     # --- entity ---
     p = command("entity list", "列出语义实体与绑定")
@@ -75,6 +88,11 @@ def register(command, number):
     p.add_argument("--map", dest="mappings", action="append", default=[], help="外部 ID 映射，如 qingxi 或 qingxi@alt")
     p.add_argument("--strict-branch", action="store_true", help="拒绝未显式登记分支的外部映射")
     p.add_argument("--source", default="author", help="来源标注")
+    vs_c = p.add_mutually_exclusive_group()
+    vs_c.add_argument("--visual-spec", help="实体体态/模数规格 JSON 字符串")
+    vs_c.add_argument("--visual-spec-file", help="实体体态/模数规格 JSON 文件路径")
+    vs_c.add_argument("--visual-preset", choices=("taozi", "qingxi", "rooftop", "library", "notebook", "book"),
+                      help="套用内置 ACG 体态或建筑/书本相对尺预设")
 
     p = command("entity update", "按期望修订更新语义实体")
     p.add_argument("id", help="实体 ID")
@@ -88,6 +106,11 @@ def register(command, number):
     p.add_argument("--map", dest="mappings", action="append", help="覆盖外部 ID 映射（如 ext 或 ext@branch）")
     p.add_argument("--strict-branch", choices=("true", "false"))
     p.add_argument("--enabled", choices=("true", "false"))
+    vs_u = p.add_mutually_exclusive_group()
+    vs_u.add_argument("--visual-spec", help="更新实体体态/模数规格 JSON 字符串（传 {} 清空）")
+    vs_u.add_argument("--visual-spec-file", help="更新实体体态/模数规格 JSON 文件路径")
+    vs_u.add_argument("--visual-preset", choices=("taozi", "qingxi", "rooftop", "library", "notebook", "book"),
+                      help="套用内置 ACG 体态或建筑/书本相对尺预设")
 
     p = command("entity history", "查看语义实体所有历史修订")
     p.add_argument("id")
@@ -217,6 +240,9 @@ def execute(args):
         }
         if args.id:
             payload["id"] = args.id
+        vspec = _resolve_cli_visual_spec(args, kind=args.kind)
+        if vspec is not None:
+            payload["visualSpec"] = vspec
         return call("/api/semantic/entity", payload)
     if k == "entity update":
         payload = {"id": args.id, "rev": args.expect}
@@ -238,6 +264,9 @@ def execute(args):
             payload["strictBranch"] = args.strict_branch == "true"
         if args.enabled is not None:
             payload["enabled"] = args.enabled == "true"
+        vspec = _resolve_cli_visual_spec(args)
+        if vspec is not None:
+            payload["visualSpec"] = vspec
         return call("/api/semantic/entity", payload)
 
     if k == "binding list":

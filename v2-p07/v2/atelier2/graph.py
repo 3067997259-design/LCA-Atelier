@@ -5,7 +5,7 @@ from copy import deepcopy
 from graphlib import CycleError, TopologicalSorter
 import secrets
 
-from . import capabilities, contracts, modules, proof_nodes, structure
+from . import acg_layout, capabilities, contracts, modules, proof_nodes, structure
 from .bridge import safe_parameter_text
 from .catalog import PREFIX, TYPES, describe, interface
 from .common import (CARD_WIDTH, MAX_BRIEF, MAX_SIDE, MAX_PROMPT, Fault, check, digest, encode, fail,
@@ -662,14 +662,9 @@ def _reviewed_studio():
     by_id = {n["id"]: n for n in result["nodes"]}
     # Both drawing steps receive the author's constraints even if the text-only director omits them.
     # Attachment numbers are assigned to each request by the sender, never by the director.
+    by_id["compose"]["data"].update(cameraPreset="auto", projectVisualSpec=True)
     director = by_id["director"]["data"]
-    director["instruction"] = (
-        "你是空间、人体力学与表演自然度导演。遵守原镜头的必要条件，只给出构图建议。"
-        "按角色名、人物身份或场所描述，不引用或编写任何图片编号。"
-        "保持观察者不入镜约束，不增设书架层号或人物。不要设定页文字、色卡或拼版。\n"
-        "说明机位、景别、前后遮挡、承重支点和合理比例。"
-        "结合情境说明身体重心、肩手松弛度和动作方向，避免反向扭腰或僵直。"
-        "按画面左右说明不对称配饰与遮挡，保持角色外观和年龄。")
+    director["instruction"] = acg_layout.DIRECTOR_SYSTEM_COPY
     by_id["refine_brief"]["data"]["template"] = (
         "【原镜头与必要条件，优先于导演建议】\n{in2}\n\n【导演建议，冲突时以原镜头为准】\n{in1}")
     by_id["refine_paint"]["data"]["promptPrefix"] = (

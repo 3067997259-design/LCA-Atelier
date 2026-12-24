@@ -187,12 +187,13 @@ def _shot_shape(s, path, scale):
     _dimensions(overrides, path + "/overrides", scale)
     camera = s.get("camera", {})
     cp = path + "/camera"
-    keys(camera, "mode reverse distance height fov", "", cp)
+    keys(camera, "mode reverse distance height fov pitch", "", cp)
     _enum(camera, cp, "mode", ("ortho", "perspective"))
     _bool(camera, cp, "reverse")
     _num(camera, cp, "distance", 20, 10000, scale)
     _num(camera, cp, "height", -2000, 2000, scale)
     _num(camera, cp, "fov", 5, 140)
+    _num(camera, cp, "pitch", -60, 60)
     _ids(s["cast"], 16, path + "/cast")
     for i, a in enumerate(s["cast"]):
         ap = f"{path}/cast/{i}"

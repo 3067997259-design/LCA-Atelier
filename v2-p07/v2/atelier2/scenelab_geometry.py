@@ -107,6 +107,7 @@ def _skeleton(x, support, shoe, h, heads, angle, facing, pose, rise, reach, targ
 
 def _camera(shot, variant, scale, width, height):
     camera = dict(DEFAULTS)
+    pitch = 0.0
     if variant in ("C", "D"):
         raw = shot.get("camera", {})
         for k in ("mode", "reverse", "fov"):
@@ -114,14 +115,24 @@ def _camera(shot, variant, scale, width, height):
                 camera[k] = raw[k]
         for k in ("height", "distance"):
             camera[k] = _distance(raw.get(k), scale, camera[k])
+        if raw.get("pitch") is not None:
+            pitch = round(float(raw["pitch"]), 10)
     camera["verticalSpanCm"] = ORTHO_SPAN if camera["mode"] == "ortho" else None
     camera["focalPx"] = height / (2 * tan(radians(camera["fov"]) / 2)) if camera["mode"] == "perspective" else None
     camera["centrePx"] = [width/2, height/2]
+    if pitch != 0.0:
+        camera["pitch"] = pitch
+        if camera["mode"] == "perspective":
+            camera["horizonPx"] = height / 2 + camera["focalPx"] * tan(radians(pitch))
     return camera
 
 
 def _projector(camera, width, height):
     sign = -1 if camera["reverse"] else 1
+    pitch = camera.get("pitch", 0.0)
+    tilted = camera["mode"] == "perspective" and pitch != 0.0
+    cos_t = cos(radians(pitch)) if tilted else 1.0
+    sin_t = sin(radians(pitch)) if tilted else 0.0
 
     def pixels_per_cm(z):
         if camera["mode"] == "ortho":
@@ -130,9 +141,18 @@ def _projector(camera, width, height):
         return None if distance < 10 else camera["focalPx"] / distance
 
     def xy(x, y, z=0):
-        factor = pixels_per_cm(z)
-        return None if factor is None else [width / 2 + sign * x * factor,
-                                           height / 2 - (y - camera["height"]) * factor]
+        if not tilted:
+            factor = pixels_per_cm(z)
+            return None if factor is None else [width / 2 + sign * x * factor,
+                                               height / 2 - (y - camera["height"]) * factor]
+        dz = camera["distance"] + sign * z
+        dy = y - camera["height"]
+        z_cam = dz * cos_t + dy * sin_t
+        if z_cam < 10:
+            return None
+        y_cam = dy * cos_t - dz * sin_t
+        factor = camera["focalPx"] / z_cam
+        return [width / 2 + sign * x * factor, height / 2 - y_cam * factor]
     return xy, pixels_per_cm
 
 

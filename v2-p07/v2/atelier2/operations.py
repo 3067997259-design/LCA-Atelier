@@ -198,6 +198,7 @@ def asset_compose(ctx, data, values):
         ctx.providers.check_material(ref)
     # Keep author text separate from the local catalog's order, which is not a wire order.
     shot, project_order = semantics.shot_for_attachment(res)
+    acg_info = res.get("acgLayout")
     ctx.note.update(
         shotText=res["shotText"],
         outboundManifest=res["outboundManifest"],
@@ -205,6 +206,7 @@ def asset_compose(ctx, data, values):
         missing=res["missing"],
         excluded=res["excluded"],
         resolutionHash=res["resolutionHash"],
+        **({"acgLayout": acg_info} if acg_info is not None else {}),
     )
     return {
         "text": {
@@ -214,6 +216,7 @@ def asset_compose(ctx, data, values):
             "refs": res["selectedRefs"],
             "notes": res["notes"],
             "semanticHash": res["resolutionHash"],
+            **({"acgLayout": acg_info} if acg_info is not None else {}),
         },
         "refs": {"kind": "refs", "items": res["selectedRefs"], "resolutionHash": res["resolutionHash"]},
     }

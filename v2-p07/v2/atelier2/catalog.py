@@ -1,6 +1,7 @@
 """Declarative node and port catalogue shared by the UI, CLI and runtime."""
 from __future__ import annotations
 
+from .acg_layout import CAMERA_PRESET_CHOICES
 from .common import check
 from .capabilities import OPTIONS
 from . import modules, structure
@@ -115,6 +116,8 @@ add("AssetCompose", "筛选与组合", "compose", "语义与场景",
     choice("order", "参考排序", ("actor-first", "人物在前"), ("place-first", "场景在前"),
            ("face-first", "面部特写在前"), ("input-order", "按入镜顺序"), ("priority", "按优先级")),
     integer("maxRefs", "最大参考张数", 4, 1, 14),
+    choice("cameraPreset", "ACG 演出机位预设", *CAMERA_PRESET_CHOICES),
+    toggle("projectVisualSpec", "投影实体体态与身体相对尺", False),
     toggle("projectRefOrder", "投影参考图序号对应关系", True),
     toggle("projectPublicDesc", "投影已批准的外发描述", True),
     toggle("projectAction", "投影角色动作", True),

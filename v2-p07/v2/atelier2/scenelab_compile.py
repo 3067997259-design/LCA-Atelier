@@ -218,8 +218,9 @@ def compile_scene(doc, shot=None, variant="C", *, width=DEFAULT_WIDTH, height=DE
                              f"脚底标高 {_fmt(p['supportCm'])} cm，躯干倾角 {_fmt(p['leanDeg'])}°")
         cam = g["camera"]
         if cam["mode"] == "perspective":
+            pitch_note = f"，俯仰角 {_fmt(cam['pitch'])}°" if cam.get("pitch") else ""
             placement.append(f"透视镜头距原点 {_fmt(cam['distance'])} cm，机位高 {_fmt(cam['height'])} cm，"
-                             f"垂直视场角 {_fmt(cam['fov'])}°")
+                             f"垂直视场角 {_fmt(cam['fov'])}°{pitch_note}")
         else:
             placement.append(f"正投影，机位高 {_fmt(cam['height'])} cm")
         placement.append("反打，画面向右为西" if cam["reverse"] else "正打，画面向右为东")
