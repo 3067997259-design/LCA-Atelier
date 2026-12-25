@@ -137,6 +137,10 @@ class AcgLayoutUnitTests(unittest.TestCase):
         self.assertIn("自定义无重力梦境漂浮广角镜头", "\n".join(res_surreal["drawLines"]))
         self.assertNotIn("通用物理拓扑", "\n".join(res_surreal["drawLines"]))
         self.assertNotIn("seat1", res_surreal["seatRubricPatches"])
+        # The template shares this instruction in both guard modes; it must not re-add a ban.
+        self.assertNotIn("悬空飞页", acg_layout.DIRECTOR_SYSTEM_COPY)
+        self.assertNotIn("纸页连续装订", acg_layout.DIRECTOR_SYSTEM_COPY)
+        self.assertIn("遵守上游题面明确提供的物理拓扑约束", acg_layout.DIRECTOR_SYSTEM_COPY)
 
     def test_tilted_pinhole_geometry_places_el_above_petite_crowns(self):
         doc = scenelab.sample("roof")
