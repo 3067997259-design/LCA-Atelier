@@ -125,6 +125,8 @@ class AcgLayoutUnitTests(unittest.TestCase):
         self.assertIn("183cm", joined)
         self.assertIn("161cm", joined)
         self.assertIn("通用物理拓扑与连通铁律", joined)
+        # Seat-1 rubric must forbid pixel-caliper required:fail rejection on normal indoor 70-85% framing
+        self.assertIn("严禁拿像素卡尺", res_tall["seatRubricPatches"]["seat1"])
 
         # Surreal / custom flow can disable topologyGuard and inject cameraOverride with zero code edits
         res_surreal = acg_layout.compile_acg_layout(
