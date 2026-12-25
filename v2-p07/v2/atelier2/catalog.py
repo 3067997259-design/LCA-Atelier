@@ -1,7 +1,7 @@
 """Declarative node and port catalogue shared by the UI, CLI and runtime."""
 from __future__ import annotations
 
-from .acg_layout import CAMERA_PRESET_CHOICES
+from .acg_layout import CAMERA_PRESET_CHOICES, TOPOLOGY_GUARD_CHOICES
 from .common import check
 from .capabilities import OPTIONS
 from . import modules, structure
@@ -117,7 +117,10 @@ add("AssetCompose", "筛选与组合", "compose", "语义与场景",
            ("face-first", "面部特写在前"), ("input-order", "按入镜顺序"), ("priority", "按优先级")),
     integer("maxRefs", "最大参考张数", 4, 1, 14),
     choice("cameraPreset", "ACG 演出机位预设", *CAMERA_PRESET_CHOICES),
-    toggle("projectVisualSpec", "投影实体体态与身体相对尺", False),
+    choice("topologyGuard", "物理拓扑红线（防断页/悬浮/穿模）", *TOPOLOGY_GUARD_CHOICES),
+    toggle("projectVisualSpec", "投影实体固有体格与空间尺度", False),
+    toggle("projectAssetPrompt", "投影命中参考图造型锚定词", False),
+    text("cameraOverride", "自定义机位覆盖说明（可选，留空走内置预设）", "", 1024, optional=True, multiline=True),
     toggle("projectRefOrder", "投影参考图序号对应关系", True),
     toggle("projectPublicDesc", "投影已批准的外发描述", True),
     toggle("projectAction", "投影角色动作", True),
@@ -154,6 +157,7 @@ add("Generate", "图像生成", "spark", "模型与素材",
     "调用生图模型出图；支持底图接力、局部遮罩、固定种子、内联角色标签与结果 📌 固定。",
     ["text"], ["image"], MODEL_REF, PROFILE_REF, CONTEXT, SKILL,
     toggle("useDraft", "接收上游底图接力精修"),
+    toggle("bypassOnAcgFaceSkip", "无头特写/极远景自动跳过本步精修（直传底图）", False),
     choice("draftOrder", "底图排位", ("draft-first", "底图置首（图 1 为底图）"), ("refs-first", "参考图在前（底图置尾）")),
     toggle("useMask", "接收局部重绘遮罩 (mask)"),
     text("promptPrefix", "阶段附加指令（可选）", "", 1024, optional=True, multiline=True),
@@ -296,6 +300,7 @@ add("VisionJudge", "多模态评委", "judge", "评审与选择",
     choice("optionalUnknown", "偏好无法判断时", ("allow", "标注未知并依有效票选片"),
            ("reject", "标注未知并停止选中")),
     toggle("usePrompt", "接入题面与空间约束文字"),
+    toggle("applyAcgPatches", "自动叠加本幕机位豁免与物理拓扑评委补丁", True),
     toggle("useRefs", "接入角色与场景参考图对照"),
     choice("refsSeats", "参考图发送范围",
            ("seat2_plus", "仅席位 2–3（席 1 纯查物理骨架）"),

@@ -321,6 +321,19 @@ def model(ctx, data, values):
         outbound.fixed(record, values["text"]["text"], ctx.body, semantic_hash=sem_hash)
         ctx.note.update(pinned=True, source=record["action"], hash=record["hash"], parent=record["run"])
         return structure.values(record, ctx.current)
+    if data.get("useDraft") and data.get("bypassOnAcgFaceSkip"):
+        acg_info = values["text"].get("acgLayout") or (ctx.order_resolution or {}).get("acgLayout") or {}
+        if acg_info.get("bypassFaceRefine"):
+            draft = values.get("draft")
+            check(draft is not None and draft.get("kind") == "image",
+                  "跳过精修时上游底图端口缺少有效图像。", "material_missing", 409)
+            ctx.archive.get(draft)
+            ctx.note.update(
+                bypassed=True,
+                reason="acg_bypass_face_refine",
+                preset=acg_info.get("preset", ""),
+            )
+            return {"image": dict(draft, id=uid(), run=ctx.run, job=ctx.job, node=ctx.current, slot=0)}
     return ctx.providers.invoke(
         ctx,
         values["text"],
@@ -387,16 +400,21 @@ def prompt_format(ctx, data, values):
     slot_count = int(data.get("slotCount", 2))
     slot_vals = {}
     sem_hash = ""
+    acg_layout_info = None
     for idx in range(1, slot_count + 1):
         port_key = f"in{idx}"
         slot_vals[port_key] = values[port_key]["text"]
         if not sem_hash and values[port_key].get("semanticHash"):
             sem_hash = values[port_key]["semanticHash"]
+        if acg_layout_info is None and values[port_key].get("acgLayout"):
+            acg_layout_info = values[port_key]["acgLayout"]
     rendered = outbound.format_prompt_template(data["template"], slot_vals)
     ctx.note["slotCount"] = slot_count
     out = {"kind": "text", "text": rendered, "refs": [], "notes": []}
     if sem_hash:
         out["semanticHash"] = sem_hash
+    if acg_layout_info is not None:
+        out["acgLayout"] = acg_layout_info
     return {"text": out}
 
 

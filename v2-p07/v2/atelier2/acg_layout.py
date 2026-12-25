@@ -1,8 +1,15 @@
-"""Deterministic ACG layout grammar, CameraPreset state machine, and SemanticLibrary visualSpec compiler.
+"""Four-layer deterministic ACG layout grammar, CameraPreset state machine, and visualSpec/assetPrompt compiler.
 
-Separates fixed optical framing & body-relative architectural scale (locked upstream by
-CameraPreset + visualSpec) from relaxed acting & weight-transfer mechanics (handled by
-Director), while synchronizing seat-specific VisionJudge rubrics and exemptions.
+Layer 1 (Engine & Workflow Rules — character/outfit-agnostic):
+  - 7-preset optical CameraPreset state machine with dynamic height-driven EL solver
+  - Universal physical topology & continuity redline (never exempted by any preset unless toggled off)
+  - Universal biomechanical Director system copy (aspect-ratio & asset-cut fidelity guards)
+Layer 2 (Semantic Entity Invariants — SemanticEntity.visualSpec):
+  - Outfit-independent body proportions / bone structure and architectural place/object hard scales
+Layer 3 (Art Asset Binding Spec — AssetBinding.assetPrompt / judgeNote):
+  - Reference-image-bound clothing cuts, anti-drift anchors & per-outfit accessory cues ("图在词在，图换词换")
+Layer 4 (Single-Shot Dynamic Performance — SceneInput / VisualSnapshotV2):
+  - Moment-specific actions, mood, lighting, first-person invisible observer, emerged-resident anchors
 """
 from __future__ import annotations
 
@@ -12,8 +19,10 @@ from typing import Any
 from .common import check, fields, text_value
 
 DIRECTOR_SYSTEM_COPY = (
-    "你是日系校园动画的分镜表演与人体力学导演。上游编译器已锁定本幕的【机位预设与视平线EL约束】及【角色体态与环境相对尺】，"
-    "你必须严格服从上游锁定的视平线切位与人物占画比上限，严禁在日常平视预设下擅自把机位压低至 90～135cm 的胸腰盲区。"
+    "你是日系校园动画的分镜表演与人体力学导演。上游编译器已按四层结构锁定本幕的【机位预设与视平线EL约束】、"
+    "【实体固有体格与建筑相对尺】及【本次命中参考图的造型锚定】。"
+    "你必须严格服从上游锁定的视平线切位与人物占画比上限，严禁在日常平视预设下擅自把机位压低至 90～135cm 的胸腰盲区，"
+    "严禁擅自更改上游既定的画幅横竖比例，严禁为调节视觉比例而篡改命中参考图的固有服装剪裁（例如擅自拉长短款上衣或改变裙长）。"
     "按角色名与场所描述，不引用图片编号，不要设定页文字、色卡或拼版。\n\n"
     "你的核心职责是把静态题面翻译为松弛、有呼吸感的生活化表演与真实受力关系：\n"
     "1. 倚靠与站姿松弛力学（重点）：凡涉及背靠护栏、矮墙或桌沿（尤其底部带挡台或踢脚线时），必须明确要求角色双脚向内侧步道前移 25～35cm，"
@@ -21,8 +30,29 @@ DIRECTOR_SYSTEM_COPY = (
     "独立站立或微倾阅读时，明确区分承重腿（踩实地面）与放松腿（膝部微松、脚掌自然微错半步）。\n"
     "2. 互动打开角：双人并肩或分享书本时，持书者躯干与书页应顺势向同伴一侧自然微转打开 25°～35°，双肩松弛下沉，手肘保留舒展呼吸空间，"
     "避免正面立正摆拍或腰部反向硬拧。\n"
-    "3. 不对称配饰画面换算：根据你安排的角色头部朝向，将档案中的“角色自身左/右侧配饰”明确换算为当前画面中的左/右可见方位与风向飘动方向。"
+    "3. 道具拓扑与不对称配饰换算：涉及书本、笔记本持握或翻页时，明确纸页连续装订于中央书脊并自然贴合，不产生脱离书脊的悬空飞页或断页；"
+    "根据角色头部朝向，将命中参考图中的“角色自身左/右侧配饰”明确换算为当前画面中的左/右可见方位与风向飘动方向。"
 )
+
+UNIVERSAL_TOPOLOGY_REDLINE_DRAW = (
+    "【第1层 · 通用物理拓扑与连通铁律】书本与笔记本所有纸页须连续装订于中央书脊并顺应重力贴合，"
+    "严禁断页、脱离装订脊的悬空飞页、凭空多出悬浮纸角或双层错位书脊；"
+    "所有手持物、器皿、衣物与建筑护栏须满足真实接触、重力承托与前后遮挡顺序，严禁非重力漂浮、穿模断裂或栏杆内外倒置。"
+)
+
+UNIVERSAL_TOPOLOGY_REDLINE_JUDGE = (
+    "【永不豁免 · 通用物理拓扑红线】无论本幕采用何种机位或局部裁切，凡画框内出现的道具、书本与环境必须物理拓扑完整："
+    "严禁书页脱离装订脊悬空飘飞、断页、错位双书脊、手持物悬浮、肢体/衣物与家具护栏穿模或栏杆内外倒置。"
+    "若画框内出现上述拓扑破绽须明确扣分或判 fail，绝不得因局部特写/远景豁免而放过。"
+)
+
+TOPOLOGY_GUARD_CHOICES: tuple[tuple[str, str], ...] = (
+    ("auto", "随摄影机位自动开启"),
+    ("on", "始终开启"),
+    ("off", "关闭（超现实/自由构图）"),
+)
+
+TOPOLOGY_GUARD_MODES = tuple(k for k, _ in TOPOLOGY_GUARD_CHOICES)
 
 CAMERA_PRESET_CHOICES: tuple[tuple[str, str], ...] = (
     ("off", "关闭（兼容旧流）"),
@@ -42,19 +72,19 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "neutral_slice_of_life": {
         "label": "日常平视拉远基准",
         "drawPrompt": (
-            "【机位与构图硬约束 · 日常平视拉远基准（引き構図）】\n"
-            "1. 视平线EL切位：采用约 162cm 成人平视高度、微俯 -6°～-8°、等效 55mm 标准中焦镜头（无广角拉伸畸变）。"
-            "远景地平线或室内纵深灭点水平线（视平线EL）必须落在画面自上而下约 30%～35% 处，刚好齐平或略高于在场最高少女（约 161cm）的发顶、"
-            "明显高于较娇小或微前倾同伴（约 155cm）的头顶；少女角色头部与双肩完整包裹在空间地面/墙面与天际线以下，"
+            "【第1层 · 机位与构图硬约束 · 日常平视拉远基准（引き構図）】\n"
+            "1. 视平线EL切位：采用成人平视微俯标准中焦镜头（等效 55mm，无广角拉伸畸变）。"
+            "远景地平线或室内纵深灭点水平线（视平线EL）必须落在画面自上而下约 30%～35% 处，齐平或略高于在场最高角色的发顶、"
+            "明显高于较矮或微前倾同伴的头顶；角色头部与双肩完整包裹在空间地面/墙面与天际线以下，"
             "严禁压低机位让角色双肩与整颗头高高顶破地平线耸入上空。\n"
-            "2. 天地留白与占框上限：中远景全身横构图，在场少女垂直总高控制在画面高度的 56%～68% 之间；"
-            "最高角色头顶距上边缘必须留出 22%～32% 的开阔天空或室内上部空间负空间，鞋底距下边缘留出 10%～14% 地面与接地斜影"
+            "2. 天地留白与占框上限：中远景全身构图，在场人物垂直总高控制在画面高度的 56%～68% 之间；"
+            "最高角色头顶距上边缘必须留出 22%～32% 的开阔天空或室内上部负空间，鞋底距下边缘留出 10%～14% 地面与接地斜影"
             "（天留白约为地留白的 2 倍以上），严禁把人物拉大撑满 90% 以上的纵向画框。"
         ),
         "judgePatch": (
-            "【本幕机位核验 · 日常平视基准】①视平线EL不得掉入胸腰低机位（150～162cm 少女角色的整颗头与双肩不得双双高高顶破远方地平线耸入纯天空）；"
+            "【本幕机位核验 · 日常平视基准】①视平线EL不得掉入胸腰低机位（角色双肩与整颗头不得双双高高顶破远方地平线耸入纯天空）；"
             "②严禁人物顶天立地撑满 90% 以上纵向画高（最高角色头顶须保留充裕负空间）；"
-            "③核验建筑护栏/书架/手中书本体量符合硬模数反衬，无设施缩水导致的 170cm 显高失真。"
+            "③核验建筑护栏/书架/手持书本体量符合硬模数反衬，无设施缩水导致的显高失真。"
         ),
         "judgeSeats": ("seat1",),
         "bypassFaceRefine": False,
@@ -64,7 +94,7 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "low_angle_aori": {
         "label": "显式三点透视低位仰拍",
         "drawPrompt": (
-            "【机位与构图硬约束 · 显式三点透视低位仰拍（アオリ）】\n"
+            "【第1层 · 机位与构图硬约束 · 显式三点透视低位仰拍（アオリ）】\n"
             "机位主动压低至离地 25～50cm，仰角 +20°～+32°，等效 28～35mm 广角镜头。"
             "必须显式画出建筑立柱、墙棱、书架侧板或护栏竖杆向画面上方剧烈聚拢的【第三灭点纵向透视收敛线（縦パース）】，"
             "或在画面最下沿带入虚化的地面/桌沿/下层书架边缘作为近景参照（ナメ），让观众一眼读出“摄影机贴近低处仰拍”的戏剧张力；"
@@ -82,14 +112,14 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "high_angle_fukan": {
         "label": "中长焦高处俯拍",
         "drawPrompt": (
-            "【机位与构图硬约束 · 中长焦高处俯拍（フカン）】\n"
+            "【第1层 · 机位与构图硬约束 · 中长焦高处俯拍（フカン）】\n"
             "机位抬升至离地 230～320cm，俯角 -28°～-42°，采用等效 50～70mm 中长焦镜头压缩透视"
-            "（严禁使用超广角贴脸俯拍造成 4 头身以下的大头娃娃球面畸变）。整个画面背景由连续展开的地面方砖、地板或桌面空间围合铺满"
+            "（严禁使用超广角贴脸俯拍造成 4 头身以下的大头球面畸变）。整个画面背景由连续展开的地面方砖、地板或桌面空间围合铺满"
             "（不露出远方地平线与天空），人物落在画面中偏下区域、四周留出宽阔地面负空间；"
             "清晰刻画发旋、微收的肩背立体厚度与双脚紧贴地面的接触阴影。"
         ),
         "judgePatch": (
-            "【本幕机位豁免 · 高处俯拍】本幕授权高机位俯拍演出：豁免平视直立 5.5～6.0 头身像素直测（允许自然俯视透视短缩至 4.6～5.3 投影头身）；"
+            "【本幕机位豁免 · 高处俯拍】本幕授权高机位俯拍演出：豁免平视直立头身像素直测（允许自然俯视透视短缩投影头身）；"
             "重点核验地面透视网格围合连贯、双脚实踩地面有接触阴影，且未发生夸张的超广角大头球面畸变。"
         ),
         "judgeSeats": ("seat1",),
@@ -100,7 +130,7 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "occluded_peek": {
         "label": "前景虚化遮挡窥视",
         "drawPrompt": (
-            "【机位与构图硬约束 · 前景遮挡中长焦窥视构图（ナメ・物陰覗き）】\n"
+            "【第1层 · 机位与构图硬约束 · 前景遮挡中长焦窥视构图（ナメ・物陰覗き）】\n"
             "采用等效 85～105mm 中长焦浅景深镜头。在画面左/右单侧边缘设置占画幅宽度约 20%～30% 的柔和虚化暗调前景遮挡物"
             "（如近处书架侧板与参差书脊缝隙、半掩的门框边缘、走廊拐角墙柱或盆栽枝叶虚影），视线穿过前景缝隙聚焦在处于中景受光面内的"
             "角色上半身或四分之三身姿上（允许前景与中景家具自然遮挡下半身与双脚），突出“未被对方察觉的安静旁观感”。"
@@ -117,7 +147,7 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "dutch_tilt": {
         "label": "倾斜视平线失衡构图",
         "drawPrompt": (
-            "【机位与构图硬约束 · 倾斜视平线失衡构图（ダッチアングル）】\n"
+            "【第1层 · 机位与构图硬约束 · 倾斜视平线失衡构图（ダッチアングル）】\n"
             "将相机取景框顺时针或逆时针滚转倾斜 10°～14%，使背景中的地平线、书架横板、门框或护栏线条同步呈明确的斜向倾斜，"
             "并将主体偏置于画面一侧三分线外侧、另一侧留出失衡的不对称空旷留白以传递心理动摇感。"
             "物理底线：仅相机取景框倾斜，角色自身的承重重心线仍须与画面内的真实垂直墙柱/重力方向保持平行站稳，"
@@ -135,14 +165,14 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "limb_insert": {
         "label": "浅景深肢体情绪特写切镜",
         "drawPrompt": (
-            "【机位与构图硬约束 · 浅景深肢体情绪特写切镜（パーツカット）】\n"
+            "【第1层 · 机位与构图硬约束 · 浅景深肢体情绪特写切镜（パーツカット）】\n"
             "等效 85mm 浅景深局部特写镜头，主动将角色脸部裁切在画框之外（仅聚焦于情绪发力的局部肢体：如胸前交接书页/书签的双手与手腕衣袖，"
-            "或天台地砖/室内地板上微微内扣错开的双脚圆头皮鞋、白袜与轻晃的裙摆下缘）。背景柔和虚化，把全部笔触精度集中于手指骨节轻捏纸页的"
-            "微受力形变、裙褶张力、圆润柔和的少女手足比例与清晰的接触投影。"
+            "或地砖/室内地板上微微错开的双脚鞋袜与裙摆下缘）。背景柔和虚化，把全部笔触精度集中于手指骨节轻捏纸页的"
+            "微受力形变、入镜衣袖质感、手持道具的物理装订完整性与清晰的接触投影。"
         ),
         "judgePatch": (
-            "【本幕机位豁免 · 局部肢体特写】本幕为故意裁切头部的手部/足部情绪局部特写：全面豁免面部五官、发色瞳色、头部发饰及全身头身比核验！"
-            "仅针对入镜的局部肢体核验解剖结构准确性（手指数量与握持受力、或鞋袜款式配色与接地实感）以及清透淡彩线稿质感。"
+            "【本幕机位豁免 · 局部肢体特写】本幕为故意裁切头部的手部/足部情绪局部特写：仅豁免画框外被裁切的面部五官、发色瞳色、头部发饰及全身头身比核验！"
+            "画框内入镜的局部肢体解剖（手指数量与握持受力、或鞋袜款式与接地实感）、入镜衣袖服设及手持道具的物理结构完整性均须严格核验。"
         ),
         "judgeSeats": ("seat1", "seat2", "seat3"),
         "bypassFaceRefine": True,
@@ -152,14 +182,14 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     "super_long": {
         "label": "极远景环境大留白",
         "drawPrompt": (
-            "【机位与构图硬约束 · 极远景环境大留白（超ロング・大引き）】\n"
+            "【第1层 · 机位与构图硬约束 · 极远景环境大留白（超ロング・大引き）】\n"
             "开阔大远景横幅构图，人物垂直总高严格压缩在画面高度的 18%～26% 之间，让大面积天空云层、天际线与建筑光影几何占据 75% 以上画幅。"
-            "角色通过清透概括的全身剪影动势、两人之间的空间站距以及高辨识度的主发色与服装色块传达情绪；"
+            "角色通过清透概括的全身剪影动势、站距以及高辨识度的主发色与服装色块传达情绪；"
             "因远景面部极小，人物脸部须采用日系远景动画的干净留白或极简点线概括，严禁在微小脸部强行塞入繁琐五官黑线造成脏乱崩坏。"
         ),
         "judgePatch": (
-            "【本幕机位豁免 · 极远景大留白】本幕为人物占画高 18%～26% 的极远景：全面豁免微小面部五官细节与细小发夹识别"
-            "（日系远景极简概括脸判为合格，反拒强行刻画导致的面部黑线糊团）；仅核验主发色、主服装大色块、双人剪影高矮体态关系及大环境光影氛围。"
+            "【本幕机位豁免 · 极远景大留白】本幕为人物占画高 18%～26% 的极远景：仅豁免微小面部五官细节与细小发夹识别"
+            "（日系远景极简概括脸判为合格，反拒强行刻画导致的面部黑线糊团）；仍须核验主发色、主服装大色块、剪影高矮体态关系与大环境结构连通。"
         ),
         "judgeSeats": ("seat1", "seat2", "seat3"),
         "bypassFaceRefine": True,
@@ -168,6 +198,7 @@ CAMERA_PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Layer 2 seed presets (CLI / asset-pack initialization helpers only — strictly outfit-independent!)
 CANONICAL_VISUAL_SPECS: dict[str, dict[str, Any]] = {
     "taozi": {
         "kind": "character",
@@ -176,12 +207,11 @@ CANONICAL_VISUAL_SPECS: dict[str, dict[str, Any]] = {
             "headRatio": 6.0,
             "shoulderToHeadWidth": 1.5,
             "bodyPrompt": (
-                "【桃子体态与骨相定标】标称身高 161cm，约 6.0 头身 18-19 岁清爽女大学生体态：短中庭柔和圆润少女脸、温和眉眼"
-                "（严禁拉长中庭成熟化），圆润窄溜肩骨架（肩宽约为头宽的 1.5 倍）；穿外出齐肘深藏青短斗篷与浅藕紫百褶长裙时，"
-                "裙摆呈轻柔微蓬的 A 字梯形散开使视觉重心柔和下沉（严禁画成高腰直筒细长立柱），配白袜与圆头小巧棕色乐福鞋；"
-                "自身左耳侧佩戴黑色双垂带蝴蝶结发夹。"
+                "标称身高 161cm，约 6.0 头身 18-19 岁清爽女大学生体态：短中庭柔和圆润少女脸、温和眉眼"
+                "（严禁拉长中庭成熟化），圆润窄溜肩骨架（肩宽约为头宽的 1.5 倍），自然匀称的躯干与四肢厚度"
+                "（严禁拉伸为 7 头身纤瘦直筒模特比例）；浅蜜桃粉内扣短鲍伯发、暖琥珀棕瞳。"
             ),
-            "judgePrompt": "桃子保持约 6.0 头身清爽大一女生体态与短中庭柔和脸型，长裙柔和微蓬不拉伸为 7 头身直筒模特比例。",
+            "judgePrompt": "桃子保持约 6.0 头身清爽大一女生体态、短中庭柔和脸型与窄溜肩比例，不拉伸为 7 头身模特比例。",
         },
     },
     "qingxi": {
@@ -191,13 +221,12 @@ CANONICAL_VISUAL_SPECS: dict[str, dict[str, Any]] = {
             "headRatio": 5.5,
             "shoulderToHeadWidth": 1.45,
             "bodyPrompt": (
-                "【晴汐体态与骨相定标】标称身高 155cm，约 5.5 头身娇小少女体态（骨架比桃子明显更纤薄小巧一圈）："
-                "幼态短圆脸、微短圆下巴、眼位偏低的清澈浅绿圆润微垂眼与点状小鼻尖，常带安静微怔的柔和懵懂感（严禁尖下巴与高鼻梁浓艳雕塑感）；"
-                "圆润窄肩（肩宽约 1.45 倍头宽）；穿夏装米白短款泡泡袖水手服时，上衣下摆自然垂落遮住高腰连接处，将视觉分腰压回身体中部"
-                "（严禁衣摆上缩变成高腰模特大长腿），灰蓝白边百褶短裙轻快微蓬，膝盖、小腿至荷叶边短袜线条柔和微短圆润，配圆头灰蓝搭扣鞋"
-                "（严禁时装画式的细长跟腱与窄长脚踝）；自身左前额佩戴浅金发夹，脑后系雾紫大蝴蝶结。"
+                "标称身高 155cm，约 5.5 头身娇小少女体态（骨架比 161cm 同伴明显更纤薄小巧一圈）："
+                "幼态短圆脸、微短圆下巴、眼位偏低的清澈浅绿圆润微垂眼与点状小鼻尖，常带安静微怔的柔和神态"
+                "（严禁尖下巴与高鼻梁成熟雕塑感）；圆润窄肩（肩宽约 1.45 倍头宽），膝盖、小腿至脚踝线条柔和微短圆润"
+                "（严禁时装画式的细长跟腱、窄长脚踝或夸张大长腿比例）；浅奶茶金长发。"
             ),
-            "judgePrompt": "晴汐保持约 5.5 头身娇小窄肩体态、幼态短圆脸低眼位圆眼，水手服下摆不缩成高腰模特长腿，身高与骨架明显小于 161cm 的桃子。",
+            "judgePrompt": "晴汐保持约 5.5 头身娇小窄肩体态、幼态短圆脸低眼位圆眼与柔和微短小腿比例，体格明显小于 161cm 同伴。",
         },
     },
     "rooftop": {
@@ -207,22 +236,20 @@ CANONICAL_VISUAL_SPECS: dict[str, dict[str, Any]] = {
             "curbCm": 20,
             "tileCm": 36,
             "scalePrompt": (
-                "【天台建筑硬模数反衬】高楼顶层开阔无树露台（栏杆外为远方低矮平顶校园建筑连成的干净天际线与晴空云带，无贴脸高树冠遮挡）："
-                "①银灰金属安全护栏总高 115～120cm，顶部横杆钢管粗细接近少女手腕（严禁画成纤细铁丝）；161cm 角色斜靠时顶栏高度落在腋下偏低的"
-                "上背部/肩胛骨下缘（双肘自然弯曲时低于顶栏，严禁画成齐腰矮栏或居高临下搭手肘），155cm 角色身后的顶栏视觉掠过其锁骨下上胸部；"
-                "②护栏底部浅暖灰混凝土底座挡台厚实清晰，高约 20cm（高度没过角色脚踝至小腿下四分之一）；"
-                "③室外浅灰水泥方砖边长约为少女单只圆头鞋长的 1.5 倍。"
+                "高楼顶层开阔无树露台（栏杆外为远方低矮平顶校园建筑连成的干净天际线与晴空云带，无贴脸高树冠遮挡）："
+                "①银灰金属安全护栏总高 115～120cm，顶部横杆钢管粗细接近手腕（严禁画成纤细铁丝或齐腰矮栏）；"
+                "②护栏底部浅暖灰混凝土底座挡台厚实清晰，高约 20cm（没过脚踝至小腿下四分之一）；"
+                "③室外浅灰水泥方砖边长约 36cm（约为单只圆头鞋长的 1.5 倍）。"
             ),
         },
     },
     "library": {
         "kind": "place",
         "spec": {
-            "shelfTopCm": 205,
+            "shelfTopCm": 235,
             "scalePrompt": (
-                "【图书馆设施硬模数反衬】校园高书架总高明显高于 155～161cm 少女头顶两个头以上（严禁把标准书架画成平手可够顶层的微缩矮柜）："
-                "高层书格位于少女视线与头顶上方，155cm 角色取高处书籍须明显仰头、伸展上臂与肩胛甚至微微踮脚；"
-                "书架层板间距与单册图书脊高（约与角色头长相当）保持真实一致透视收敛。"
+                "校园木质高书架总高约 225～245cm（明显高出站立人物头顶两个头以上，严禁压缩成平手可够顶层的矮柜）："
+                "高层书格位于视线与头顶上方，层板间距约 30～35cm，单册图书脊高约 23～27cm 并保持一致透视收敛。"
             ),
         },
     },
@@ -232,8 +259,8 @@ CANONICAL_VISUAL_SPECS: dict[str, dict[str, Any]] = {
             "openWidthCm": 36,
             "bodyAnchor": "equal_to_shoulder_width",
             "scalePrompt": (
-                "【手持书本相对体量】摊开的 B5 校园笔记本双页总宽约等于少女双肩外缘总宽（约 36cm 级体量），闭合或单册 32 开图书高度约与少女头长相当；"
-                "双手捧持时书页横跨胸前，自然反衬出手掌与上身骨架的小巧，严禁画成巴掌大的微缩袖珍本。"
+                "摊开的 B5 校园笔记本双页总宽约 36cm（接近少女双肩外缘总宽），纸页在中央装订脊连续装订、"
+                "具有真实厚度与柔和微弧，自然反衬手掌小巧，严禁画成巴掌大的微缩袖珍本或断页飞页。"
             ),
         },
     },
@@ -244,10 +271,41 @@ CANONICAL_VISUAL_SPECS: dict[str, dict[str, Any]] = {
             "heightCm": 23,
             "bodyAnchor": "equal_to_head_height",
             "scalePrompt": (
-                "【手持书本相对体量】摊开阅读时双页总宽接近少女双肩宽度，闭合单册 32 开/16 开图书脊高约等于少女头长；"
-                "持握或递接时自然反衬手掌与骨架小巧，严禁画成微缩袖珍小册。"
+                "摊开阅读时双页总宽接近双肩宽度，闭合单册 32 开/16 开图书脊高约 23～27cm（接近角色头长），"
+                "书页连续装订于中央书脊，严禁画成微缩袖珍小册或悬空断页。"
             ),
         },
+    },
+}
+
+# Layer 3 seed presets (CLI / asset-pack initialization helpers only — bound per reference image!)
+CANONICAL_ASSET_PROMPTS: dict[str, dict[str, str]] = {
+    "taozi_outing": {
+        "assetPrompt": (
+            "外出造型：齐肘深藏青短斗篷配白色翻领内搭衬衫（手腕露洁净白衬衫袖口），"
+            "浅藕紫百褶长裙呈轻柔微蓬的 A 字梯形散开使视觉重心柔和下沉（严禁画成直筒紧身立柱），"
+            "配白袜与圆头小巧棕色乐福鞋；角色自身左耳侧佩戴黑色双垂带蝴蝶结发夹。"
+        ),
+        "judgeNote": "核验桃子外出装为深藏青齐肘短斗篷 + 浅藕紫微蓬百褶长裙 + 白袜棕色乐福鞋，且自身左耳侧黑色双垂带蝴蝶结方位准确。",
+    },
+    "taozi_home": {
+        "assetPrompt": (
+            "居家造型：柔和鹅黄色针织开衫配浅色内搭与居家休闲长裙，肩线放松垂坠；"
+            "角色自身左耳侧佩戴黑色双垂带蝴蝶结发夹。"
+        ),
+        "judgeNote": "核验桃子居家装为鹅黄针织开衫与居家裙装，不串入外出深藏青斗篷，左耳黑色蝴蝶结方位准确。",
+    },
+    "qingxi_summer": {
+        "assetPrompt": (
+            "夏装造型：严格保留米白短款微露腰泡泡袖水手服原剪裁（灰蓝水手领与细白滚边，严禁擅自拉长上衣下摆遮盖腰部）；"
+            "灰蓝白边百褶短裙轻快微蓬，裙腰明确锚定在肚脐下方自然中低腰/胯上位置"
+            "（通过中低腰裙位控制视觉比例，严禁将短裙腰线拉高至肋下形成高腰模特长腿）；"
+            "配荷叶边短袜与圆头灰蓝搭扣鞋；角色自身左前额佩戴浅金发夹，脑后系雾紫大蝴蝶结。"
+        ),
+        "judgeNote": (
+            "核验晴汐夏装严格保持短款微露腰泡泡袖水手服原剪裁（未被擅自拉长成遮腰长上衣），"
+            "且灰蓝百褶短裙腰位锚定在肚脐下中低腰未拉高成模特长腿；确认自身左前额浅金发夹与脑后雾紫大蝴蝶结方位。"
+        ),
     },
 }
 
@@ -298,7 +356,16 @@ _PRESET_TRIGGER_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 
-_NOTEBOOK_TEXT_HINTS = ("笔记本", "摊开的书", "摊开的本子", "书页", "单册书", "诗集", "藏书", "notebook")
+_GENERIC_PROP_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        ("笔记本", "摊开的本子", "notebook"),
+        "【通用物件尺度】摊开的 B5 笔记本双页总宽约 36cm（接近普通学生双肩外缘宽度），纸页连续装订于中央书脊，严禁画成微缩袖珍本或断页飞页。",
+    ),
+    (
+        ("摊开的书", "书页", "单册书", "诗集", "藏书"),
+        "【通用物件尺度】单册 32 开/16 开纸质图书脊高约 23～27cm（接近角色头长），双页连续装订于中央书脊，严禁画成微缩袖珍本或断页飞页。",
+    ),
+)
 
 
 def _clean_num(val: Any, low: float, high: float, label: str) -> int | float:
@@ -311,7 +378,7 @@ def _clean_num(val: Any, low: float, high: float, label: str) -> int | float:
 
 
 def clean_visual_spec(raw: Any, kind: str) -> dict[str, Any]:
-    """Validate and normalize an entity's optional visualSpec payload."""
+    """Validate and normalize an entity's optional Layer-2 visualSpec payload."""
     if raw is None or raw == {}:
         return {}
     check(type(raw) is dict, "visualSpec 须为 JSON 对象", "bad_visual_spec")
@@ -329,9 +396,9 @@ def clean_visual_spec(raw: Any, kind: str) -> dict[str, Any]:
         if raw.get("shoulderToHeadWidth") is not None:
             out["shoulderToHeadWidth"] = _clean_num(raw["shoulderToHeadWidth"], 1.1, 2.5, "头肩宽比 shoulderToHeadWidth")
         if raw.get("bodyPrompt"):
-            out["bodyPrompt"] = text_value(raw["bodyPrompt"], 640, "角色体态描述 bodyPrompt", lines=True).strip()
+            out["bodyPrompt"] = text_value(raw["bodyPrompt"], 640, "角色固有体格描述 bodyPrompt", lines=True).strip()
         if raw.get("judgePrompt"):
-            out["judgePrompt"] = text_value(raw["judgePrompt"], 360, "角色评审要点 judgePrompt", lines=True).strip()
+            out["judgePrompt"] = text_value(raw["judgePrompt"], 360, "角色固有体格评审要点 judgePrompt", lines=True).strip()
     elif kind == "place":
         fields(
             raw,
@@ -371,8 +438,22 @@ def clean_visual_spec(raw: Any, kind: str) -> dict[str, Any]:
     return out
 
 
+def clean_asset_prompt(raw: Any) -> str:
+    """Validate an optional Layer-3 reference-bound assetPrompt."""
+    if raw is None:
+        return ""
+    return text_value(raw, 480, "参考图造型锚定词 assetPrompt", empty=True, lines=True).strip()
+
+
+def clean_judge_note(raw: Any) -> str:
+    """Validate an optional Layer-3 reference-bound judgeNote."""
+    if raw is None:
+        return ""
+    return text_value(raw, 240, "参考图评委防走样要点 judgeNote", empty=True, lines=True).strip()
+
+
 def canonical_visual_spec(preset_name: str, kind: str | None = None) -> dict[str, Any]:
-    """Return a deep-copied canonical visualSpec preset by name (taozi/qingxi/rooftop/library/notebook/book)."""
+    """Return a deep-copied Layer-2 seed visualSpec preset by name (CLI / seed helper)."""
     key = preset_name.strip().lower()
     check(key in CANONICAL_VISUAL_SPECS, f"未知内置 visualSpec 预设：{preset_name}", "bad_visual_spec")
     entry = CANONICAL_VISUAL_SPECS[key]
@@ -381,14 +462,21 @@ def canonical_visual_spec(preset_name: str, kind: str | None = None) -> dict[str
     return dict(entry["spec"])
 
 
+def canonical_asset_prompt(preset_name: str) -> dict[str, str]:
+    """Return a deep-copied Layer-3 seed assetPrompt/judgeNote preset by name (CLI / seed helper)."""
+    key = preset_name.strip().lower()
+    check(key in CANONICAL_ASSET_PROMPTS, f"未知内置造型绑定预设：{preset_name}", "bad_visual_spec")
+    return dict(CANONICAL_ASSET_PROMPTS[key])
+
+
 def format_emerged_actor_spec(name: str, anchor_text: str) -> str:
-    """Fallback body/proportion calibration template for open-world emerged residents."""
+    """Fallback Layer-4/2 proportion calibration template for unregistered open-world emerged residents."""
     clean_name = (name or "在场角色").strip()
     clean_anchor = (anchor_text or "自然日常青年体态").strip().rstrip("。.")
     return (
-        f"【{clean_name}体态与外观定标】严格遵循世界快照给定的物理外观锚点（{clean_anchor}）："
+        f"【第2层 · {clean_name}即时外观与体格定标】严格遵循世界快照给定的物理外观锚点（{clean_anchor}）："
         "按其年龄段、性别与体型特征匹配自然真实的三维骨架肩宽、躯干厚度与头身比例"
-        "（高大青年/成年男性保持宽平肩与 6.8～7.3 头身舒展比例；娇小角色保持窄肩与重心下沉比例，"
+        "（高大青年/成年角色保持舒展肩宽与对应头身；娇小角色保持窄肩与重心下沉比例，"
         "严禁将全员强行拉平为同一身高或同一头身模板）。"
     )
 
@@ -414,12 +502,13 @@ def select_camera_preset(
 
 
 def _synthesize_spec_prompt(ent: dict, spec: dict[str, Any]) -> str:
-    """Build deterministic body/scale copy when an entity provides numeric visualSpec fields without custom prose."""
+    """Build deterministic Layer-2 body/scale copy from an entity's visualSpec."""
     kind = ent["kind"]
     name = ent["name"]
     if kind == "character":
         if spec.get("bodyPrompt"):
-            return spec["bodyPrompt"]
+            body = spec["bodyPrompt"].strip()
+            return body if body.startswith("【") else f"【第2层 · {name}固有体格与骨相】{body}"
         parts = []
         if spec.get("heightCm") is not None:
             parts.append(f"标称身高 {spec['heightCm']}cm")
@@ -427,36 +516,86 @@ def _synthesize_spec_prompt(ent: dict, spec: dict[str, Any]) -> str:
             parts.append(f"约 {spec['headRatio']} 头身比例")
         if spec.get("shoulderToHeadWidth") is not None:
             parts.append(f"肩宽约为头宽的 {spec['shoulderToHeadWidth']} 倍")
-        return f"【{name}体态与骨相定标】" + "，".join(parts) + "。" if parts else ""
+        return f"【第2层 · {name}固有体格与骨相】" + "，".join(parts) + "。" if parts else ""
     if kind == "place":
         if spec.get("scalePrompt"):
-            return spec["scalePrompt"]
+            sc = spec["scalePrompt"].strip()
+            return sc if sc.startswith("【") else f"【第2层 · {name}空间与建筑硬模数】{sc}"
         parts = []
         if spec.get("railTopCm") is not None:
             parts.append(f"安全护栏顶高约 {spec['railTopCm']}cm（钢管粗细接近手腕，严禁画成齐腰矮栏）")
         if spec.get("curbCm"):
             parts.append(f"底部混凝土挡台高约 {spec['curbCm']}cm（没过脚踝至小腿下段）")
         if spec.get("shelfTopCm") is not None:
-            parts.append(f"书架总高约 {spec['shelfTopCm']}cm（明显高过少女头顶）")
+            parts.append(f"书架总高约 {spec['shelfTopCm']}cm（明显高过站立人物头顶）")
         if spec.get("tileCm") is not None:
             parts.append(f"地面方砖边长约 {spec['tileCm']}cm")
-        return f"【{name}建筑硬模数反衬】" + "；".join(parts) + "。" if parts else ""
+        return f"【第2层 · {name}空间与建筑硬模数】" + "；".join(parts) + "。" if parts else ""
     if kind == "object":
         if spec.get("scalePrompt"):
-            return spec["scalePrompt"]
+            sc = spec["scalePrompt"].strip()
+            return sc if sc.startswith("【") else f"【第2层 · {name}物件相对体量】{sc}"
         parts = []
         if spec.get("openWidthCm") is not None:
             parts.append(f"展开宽度约 {spec['openWidthCm']}cm")
         if spec.get("heightCm") is not None:
             parts.append(f"高度约 {spec['heightCm']}cm")
         if spec.get("bodyAnchor") == "equal_to_shoulder_width":
-            parts.append("双页摊开总宽约等于少女双肩外缘总宽，反衬手掌小巧")
+            parts.append("双页摊开总宽约等于双肩外缘总宽，反衬手掌小巧")
         elif spec.get("bodyAnchor") == "equal_to_head_height":
             parts.append("单册高度约等于角色头长")
-        return f"【{name}相对体量】" + "，".join(parts) + "。" if parts else ""
+        return f"【第2层 · {name}物件相对体量】" + "，".join(parts) + "。" if parts else ""
     if kind == "style" and spec.get("stylePrompt"):
-        return spec["stylePrompt"]
+        st = spec["stylePrompt"].strip()
+        return st if st.startswith("【") else f"【第2层 · {name}画风定标】{st}"
     return ""
+
+
+def _render_neutral_camera_prompt(heights_cm: list[float]) -> tuple[str, dict[str, Any]]:
+    """Dynamically compute Layer-1 neutral slice-of-life EL camera copy from active actor heights."""
+    base_geom = dict(CAMERA_PRESETS["neutral_slice_of_life"]["geometry"])
+    if not heights_cm:
+        return CAMERA_PRESETS["neutral_slice_of_life"]["drawPrompt"], base_geom
+    solved = solve_neutral_el_camera(heights_cm, target_occupancy=0.60, fov_deg=25.0, top_headroom=0.30)
+    tallest = max(heights_cm)
+    shortest = min(heights_cm)
+    cam_h = solved["heightCm"]
+    pitch_deg = solved["pitchDeg"]
+    el_pct = solved["horizonYPct"]
+    height_clause = (
+        f"略高于在场最高角色（{tallest:g}cm）的发顶、明显高于较矮同伴（{shortest:g}cm）的头顶"
+        if len(heights_cm) >= 2 and tallest - shortest >= 2.0
+        else f"齐平或略高于在场角色（{tallest:g}cm）的发顶"
+    )
+    prompt = (
+        "【第1层 · 机位与构图硬约束 · 日常平视拉远基准（引き構図）】\n"
+        f"1. 视平线EL切位：按本幕在场角色标称身高动态锁定约 {cam_h:g}cm 平视机位、微俯 {pitch_deg:g}°、等效 55mm 标准中焦镜头（无广角拉伸畸变）。"
+        f"远景地平线或室内纵深灭点水平线（视平线EL）必须落在画面自上而下约 {el_pct:.0f}%（30%～35% 区间）处，{height_clause}；"
+        "在场角色头部与双肩完整包裹在空间地面/墙面与天际线以下，严禁压低机位让角色双肩与整颗头高高顶破地平线耸入上空。\n"
+        "2. 天地留白与占框上限：中远景全身构图，在场人物垂直总高控制在画面高度的 56%～68% 之间；"
+        "最高角色头顶距上边缘必须留出 22%～32% 的开阔天空或室内上部负空间，鞋底距下边缘留出 10%～14% 地面与接地斜影"
+        "（天留白约为地留白的 2 倍以上），严禁把人物拉大撑满 90% 以上的纵向画框。"
+    )
+    geom = {
+        "heightCm": solved["heightCm"],
+        "distanceCm": solved["distanceCm"],
+        "pitchDeg": solved["pitchDeg"],
+        "fovDeg": solved["fovDeg"],
+        "horizonYPct": solved["horizonYPct"],
+        "occupancyPct": (56, 68),
+    }
+    return prompt, geom
+
+
+def _dedup_join(items: list[str], sep: str = "\n") -> str:
+    seen: set[str] = set()
+    out: list[str] = []
+    for raw in items:
+        s = (raw or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return sep.join(out)
 
 
 def compile_acg_layout(
@@ -464,15 +603,23 @@ def compile_acg_layout(
     request_text: str,
     camera_mode: str = "off",
     project_visual_spec: bool = False,
+    project_asset_prompt: bool = False,
+    topology_guard: str = "auto",
+    camera_override: str = "",
     visible_char_slots: list[dict] = (),
     place_slot: dict | None = None,
     place_hint: str = "",
     fixed_slots: list[dict] = (),
+    selected_refs: list[dict] = (),
+    entities_by_id: dict[str, dict] | None = None,
     snapshot_v2_doc: dict | None = None,
 ) -> dict[str, Any] | None:
-    """Compile CameraPreset + entity visualSpec packets for draw, director, and VisionJudge seats."""
-    use_camera = camera_mode != "off"
-    if not use_camera and not project_visual_spec:
+    """Compile four-layer CameraPreset + Entity visualSpec + Binding assetPrompt packets for draw & VisionJudge."""
+    check(topology_guard in TOPOLOGY_GUARD_MODES, f"未知物理拓扑红线模式：{topology_guard}", "bad_camera_preset")
+    override_text = (camera_override or "").strip()
+    use_camera = camera_mode != "off" or bool(override_text)
+    topology_enabled = topology_guard == "on" or (topology_guard == "auto" and use_camera)
+    if not use_camera and not project_visual_spec and not project_asset_prompt and not topology_enabled:
         return None
 
     actions = [s.get("action", "") for s in visible_char_slots if s.get("action")]
@@ -486,28 +633,65 @@ def compile_acg_layout(
 
     preset_key = (
         select_camera_preset(request_text, actions=actions, phenomena=phenomena, override=camera_mode)
-        if use_camera else ""
+        if camera_mode != "off" else ""
     )
     preset = CAMERA_PRESETS.get(preset_key) if preset_key else None
     omit_body_ratio = bool(preset and preset.get("omitBodyRatioSpec"))
+
+    # Collect active cast heights (from Layer-2 entity visualSpec or SnapshotV2 emerged residents)
+    active_heights: list[float] = []
+    for slot in visible_char_slots:
+        ent = slot.get("entity")
+        ext_id = slot.get("externalId", "")
+        if ent is not None:
+            vspec = ent.get("visualSpec") or {}
+            if ent.get("allowPublicDesc") and vspec.get("heightCm"):
+                active_heights.append(float(vspec["heightCm"]))
+        elif ext_id in v2_people_by_id:
+            p_rec = v2_people_by_id[ext_id]
+            h_raw = p_rec.get("height") if p_rec.get("height") is not None else p_rec.get("standingHeightCm")
+            if isinstance(h_raw, (int, float)) and h_raw > 0:
+                active_heights.append(float(h_raw))
 
     projected_fields: list[dict[str, Any]] = []
     draw_lines: list[str] = []
     local_only_blocks: list[dict[str, Any]] = []
     judge_notes_seat1: list[str] = []
+    judge_notes_seat2: list[str] = []
     judge_notes_seat3: list[str] = []
+    effective_geometry: dict[str, Any] = dict(preset["geometry"]) if preset else {}
 
-    if preset is not None:
-        draw_lines.append(preset["drawPrompt"])
+    # --- Layer 1: Engine & Workflow Optical + Topology Rules ---
+    if override_text:
+        cam_line = override_text if override_text.startswith("【") else f"【第1层 · 自定义机位约束】\n{override_text}"
+        draw_lines.append(cam_line)
+        projected_fields.append({
+            "source": "acg.cameraOverride",
+            "preset": preset_key or "custom",
+            "text": cam_line,
+        })
+    elif preset is not None:
+        if preset_key == "neutral_slice_of_life":
+            cam_draw, effective_geometry = _render_neutral_camera_prompt(active_heights)
+        else:
+            cam_draw = preset["drawPrompt"]
+        draw_lines.append(cam_draw)
         projected_fields.append({
             "source": f"acg.cameraPreset.{preset_key}",
             "preset": preset_key,
-            "text": preset["drawPrompt"],
+            "text": cam_draw,
         })
 
+    if topology_enabled:
+        draw_lines.append(UNIVERSAL_TOPOLOGY_REDLINE_DRAW)
+        projected_fields.append({
+            "source": "acg.topologyGuard",
+            "text": UNIVERSAL_TOPOLOGY_REDLINE_DRAW,
+        })
+
+    # --- Layer 2: Semantic Entity Invariants (Outfit-independent body & place/object scale) ---
     if project_visual_spec:
         matched_object_scale = False
-        # 1. Character visualSpecs (or SnapshotV2 emerged-resident visualIdentityAnchor fallback)
         if not omit_body_ratio:
             for slot in visible_char_slots:
                 ent = slot.get("entity")
@@ -531,7 +715,7 @@ def compile_acg_layout(
                                 "kind": "visualSpec_blocked",
                                 "entity_id": ent["id"],
                                 "name": ent["name"],
-                                "reason": "未开启描述外发开关，体态定标规格仅留在本机",
+                                "reason": "未开启描述外发开关，实体体格定标仅留在本机",
                             })
                 elif ext_id in v2_people_by_id:
                     p_doc = v2_people_by_id[ext_id]
@@ -543,7 +727,6 @@ def compile_acg_layout(
                             "text": line,
                         })
 
-        # 2. Place visualSpec (or built-in place scale anchor when unregistered place matches rooftop/library)
         if place_slot is not None and place_slot.get("entity") is not None:
             p_ent = place_slot["entity"]
             pspec = p_ent.get("visualSpec") or {}
@@ -565,23 +748,7 @@ def compile_acg_layout(
                         "name": p_ent["name"],
                         "reason": "未开启描述外发开关，场所模数规格仅留在本机",
                     })
-        elif place_hint and not omit_body_ratio:
-            low_place = place_hint.lower()
-            builtin_place_key = (
-                "rooftop" if ("rooftop" in low_place or "天台" in low_place)
-                else "library" if ("library" in low_place or "图书馆" in low_place)
-                else ""
-            )
-            if builtin_place_key:
-                line = CANONICAL_VISUAL_SPECS[builtin_place_key]["spec"]["scalePrompt"]
-                draw_lines.append(line)
-                projected_fields.append({
-                    "source": f"place:{builtin_place_key}.builtinScaleSpec",
-                    "text": line,
-                })
-                judge_notes_seat1.append(line)
 
-        # 3. Object visualSpecs (or built-in notebook/book body-relative scale cue when mentioned)
         for slot in fixed_slots:
             ent = slot.get("entity")
             if not ent:
@@ -611,34 +778,108 @@ def compile_acg_layout(
 
         if not matched_object_scale and not omit_body_ratio:
             combined_req = " ".join([request_text or "", *actions])
-            if any(tok in combined_req for tok in _NOTEBOOK_TEXT_HINTS):
-                key = "notebook" if ("笔记本" in combined_req or "本子" in combined_req) else "book"
-                line = CANONICAL_VISUAL_SPECS[key]["spec"]["scalePrompt"]
-                draw_lines.append(line)
-                projected_fields.append({
-                    "source": f"object:{key}.builtinScaleSpec",
-                    "text": line,
-                })
-                judge_notes_seat1.append(line)
+            for hints, generic_line in _GENERIC_PROP_HINTS:
+                if any(tok in combined_req for tok in hints):
+                    draw_lines.append(generic_line)
+                    projected_fields.append({
+                        "source": "object.genericPropScale",
+                        "text": generic_line,
+                    })
+                    judge_notes_seat1.append(generic_line)
+                    break
 
-    seat_patches: dict[str, str] = {}
+    # --- Layer 3: Art Asset Binding Prompts (Active strictly for refs hit in selected_refs!) ---
+    if project_asset_prompt and selected_refs:
+        ent_lookup = dict(entities_by_id or {})
+        for slot in [*visible_char_slots, *([place_slot] if place_slot else []), *fixed_slots]:
+            if slot and slot.get("entity"):
+                ent_lookup[slot["entity"]["id"]] = slot["entity"]
+
+        seen_asset_prompts: set[tuple[str, str]] = set()
+        seen_blocked_entities: set[str] = set()
+        for ref in selected_refs:
+            a_prompt = (ref.get("assetPrompt") or "").strip()
+            j_note = (ref.get("judgeNote") or "").strip()
+            if not a_prompt and not j_note:
+                continue
+            eid = ref.get("entity_id", "")
+            ent = ent_lookup.get(eid)
+            if ent is not None and not ent.get("allowPublicDesc"):
+                if eid not in seen_blocked_entities:
+                    seen_blocked_entities.add(eid)
+                    local_only_blocks.append({
+                        "kind": "assetPrompt_blocked",
+                        "entity_id": eid,
+                        "name": ent.get("name") or ref.get("entity_name", eid),
+                        "reason": "未开启实体描述外发开关，命中参考图的造型锚定词仅留在本机",
+                    })
+                continue
+            ent_name = ref.get("entity_name") or (ent["name"] if ent else eid)
+            tag = ref.get("variant") or ref.get("purpose") or "参考图"
+            if a_prompt:
+                dedup_key = (eid, a_prompt)
+                if dedup_key not in seen_asset_prompts:
+                    seen_asset_prompts.add(dedup_key)
+                    if omit_body_ratio:
+                        line = f"【第3层 · {ent_name}({tag})入镜局部造型锚定】仅按入镜局部保留对应袖口、衣缘与道具结构：{a_prompt}"
+                    else:
+                        line = f"【第3层 · {ent_name}({tag})参考图造型锚定】{a_prompt}"
+                    draw_lines.append(line)
+                    projected_fields.append({
+                        "source": f"{ref.get('slot', 'ref')}.binding:{ref.get('binding_id', '')}.assetPrompt",
+                        "entity_id": eid,
+                        "binding_id": ref.get("binding_id", ""),
+                        "text": line,
+                    })
+            if j_note:
+                judge_notes_seat2.append(f"{ent_name}({tag})：{j_note}")
+                projected_fields.append({
+                    "source": f"{ref.get('slot', 'ref')}.binding:{ref.get('binding_id', '')}.judgeNote",
+                    "entity_id": eid,
+                    "binding_id": ref.get("binding_id", ""),
+                    "text": j_note,
+                })
+
+    # --- Assemble per-seat VisionJudge & Rejudge patches ---
+    seat1_parts: list[str] = []
+    seat2_parts: list[str] = []
+    seat3_parts: list[str] = []
     if preset is not None:
         patch_text = preset["judgePatch"]
-        for s_key in preset["judgeSeats"]:
-            seat_patches[s_key] = patch_text
+        if "seat1" in preset["judgeSeats"]:
+            seat1_parts.append(patch_text)
+        if "seat2" in preset["judgeSeats"]:
+            seat2_parts.append(patch_text)
+        if "seat3" in preset["judgeSeats"]:
+            seat3_parts.append(patch_text)
+    if topology_enabled:
+        seat1_parts.append(UNIVERSAL_TOPOLOGY_REDLINE_JUDGE)
+        seat3_parts.append(UNIVERSAL_TOPOLOGY_REDLINE_JUDGE)
     if judge_notes_seat1:
-        extra1 = "\n".join(judge_notes_seat1)
-        seat_patches["seat1"] = f"{seat_patches['seat1']}\n{extra1}" if "seat1" in seat_patches else extra1
+        seat1_parts.extend(judge_notes_seat1)
+    if judge_notes_seat2:
+        seat2_parts.append("【本幕参考图服设与防走样核验】" + "；".join(judge_notes_seat2))
     if judge_notes_seat3 and not omit_body_ratio:
-        extra3 = "【本幕角色体态核验】" + " ".join(judge_notes_seat3)
-        seat_patches["seat3"] = f"{seat_patches['seat3']}\n{extra3}" if "seat3" in seat_patches else extra3
+        seat3_parts.append("【本幕角色固有体格核验】" + " ".join(judge_notes_seat3))
+
+    seat_patches: dict[str, str] = {}
+    if seat1_parts:
+        seat_patches["seat1"] = _dedup_join(seat1_parts)
+    if seat2_parts:
+        seat_patches["seat2"] = _dedup_join(seat2_parts)
+    if seat3_parts:
+        seat_patches["seat3"] = _dedup_join(seat3_parts)
+    rejudge_text = _dedup_join([*seat1_parts, *seat2_parts, *seat3_parts])
+    if rejudge_text:
+        seat_patches["rejudge"] = rejudge_text
 
     return {
         "preset": preset_key,
-        "presetLabel": preset["label"] if preset else "",
+        "presetLabel": preset["label"] if preset else ("自定义机位" if override_text else ""),
+        "topologyGuard": topology_enabled,
         "bypassFaceRefine": bool(preset and preset["bypassFaceRefine"]),
         "omitBodyRatioSpec": omit_body_ratio,
-        "geometry": dict(preset["geometry"]) if preset else {},
+        "geometry": effective_geometry,
         "drawLines": draw_lines,
         "projectedFields": projected_fields,
         "seatRubricPatches": seat_patches,
@@ -653,25 +894,20 @@ def solve_neutral_el_camera(
     fov_deg: float = 25.0,
     top_headroom: float = 0.30,
 ) -> dict[str, float]:
-    """Compute ACG neutral slice-of-life camera (heightCm, distanceCm, pitchDeg, elPct) for full-body framing.
+    """Compute ACG neutral slice-of-life camera (heightCm, distanceCm, pitchDeg, horizonYPct) for full-body framing.
 
     Places camera eye-level EL slightly at/above the tallest character (`max(max_h + 1, 158)`)
-    so petite/average heroines sit wrapped inside the ground/terrace plane below EL, while
+    so characters sit wrapped inside the ground/terrace plane below EL, while
     tilting slightly downward (`pitchDeg < 0`) to achieve `target_occupancy` with `top_headroom`.
     """
     tallest = max([float(h) for h in actor_heights_cm if h > 0] or [161.0])
     cam_h = max(round(tallest + 1.0, 1), 158.0)
     half_tan = tan(radians(fov_deg) / 2.0)
-    # Approximate perspective distance so `tallest` occupies `target_occupancy` of vertical frame
     distance = tallest / (2.0 * half_tan * max(0.2, min(0.9, target_occupancy)))
-    # Solve downward pitch so crown (`y = tallest`) lands at `top_headroom` from top edge
-    # Screen normalized y_norm in [0..1]: 0.5 - y_cam / (2 * z_cam * half_tan) = top_headroom
-    desired_ndc = 0.5 - top_headroom  # positive when above frame center
+    desired_ndc = 0.5 - top_headroom
     dy = tallest - cam_h
-    # For small angles: (dy - distance * tan(pitch)) / distance ≈ desired_ndc * 2 * half_tan
     tan_pitch = (dy / distance) - (desired_ndc * 2.0 * half_tan)
     pitch_deg = degrees(atan(tan_pitch))
-    # Horizon EL screen percentage from top: 0.5 + tan(pitch) / (2 * half_tan)
     el_pct = (0.5 + tan(radians(pitch_deg)) / (2.0 * half_tan)) * 100.0
     return {
         "heightCm": round(cam_h, 2),

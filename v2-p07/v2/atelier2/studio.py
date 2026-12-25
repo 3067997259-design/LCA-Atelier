@@ -495,7 +495,8 @@ class Studio:
                   "missingActor", "missingClose", "missingPlace", "manualPins"):
             if k in cfg:
                 ret_cfg[k] = cfg[k]
-        for k in ("order", "maxRefs", "cameraPreset", "projectVisualSpec",
+        for k in ("order", "maxRefs", "cameraPreset", "topologyGuard", "cameraOverride",
+                  "projectVisualSpec", "projectAssetPrompt",
                   "projectRefOrder", "projectPublicDesc", "projectAction", "projectTime",
                   "projectObserverNote", "requireImageForEdit"):
             if k in cfg:

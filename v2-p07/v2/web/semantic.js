@@ -79,6 +79,7 @@ export async function openLibrary(ui, filterKind = 'all', filterWorld = '', quer
             <strong>${esc(b.material?.label || b.material_id)} v${b.material_version}</strong>
             <span class="tag ${b.status === 'default' ? 'green' : b.status === 'disabled' ? 'bad' : ''}">${STATUS_LABELS[b.status] || b.status}</span>
             <span class="tag">${PURPOSES[b.purpose] || b.purpose}${b.variant ? ' · ' + esc(b.variant) : ''}</span>
+            ${b.assetPrompt ? '<span class="tag cyan">随图锚定词</span>' : ''}
           </div>
           <small>优先级 ${b.priority} · r${b.rev} · ${b.cropBox?'裁片 ':''}SHA ${esc((b.croppedImage?.sha256 || b.materialSha256 || '').slice(0, 10))}</small>
         </div>
@@ -94,6 +95,7 @@ export async function openLibrary(ui, filterKind = 'all', filterWorld = '', quer
         <span class="tag">${esc(e.world_id)}</span>
         <span class="tag ${e.enabled ? 'green' : 'bad'}">${e.enabled ? '启用' : '停用'} · r${e.rev}</span>
         ${e.allowPublicDesc ? '<span class="tag cyan">外发描述已开</span>' : ''}
+        ${e.visualSpec && Object.keys(e.visualSpec).length ? '<span class="tag">体格/尺度规格</span>' : ''}
       </div>
       <div class="inline small">
         <span>ID: <code>${esc(e.id)}</code></span>
@@ -178,7 +180,9 @@ function entityEditor(ui, existing = null) {
     <label class="field"><span>外发描述（仅勾选下方开关才允许发给模型）</span>
       <textarea name="publicDesc" rows="2" maxlength="512" placeholder="外观特征说明">${esc(existing?.publicDesc || '')}</textarea></label>
     <label class="opt-in"><input type="checkbox" name="allowPublicDesc" ${existing?.allowPublicDesc ? 'checked' : ''}>
-      <span>允许将此描述文字投影进外发提示词</span></label>
+      <span>允许将此描述文字与体格/参考图锚定词投影进外发提示词</span></label>
+    <label class="field"><span>第 2 层 · 固有体格 / 空间尺度 visualSpec（可选 JSON；角色只写跨服装不变的身高/头身/骨相，不写具体服装）</span>
+      <textarea name="visualSpecJson" rows="4" spellcheck="false" class="mono" placeholder='{"heightCm": 155, "headRatio": 5.5, "shoulderToHeadWidth": 1.45, "bodyPrompt": "..."}'>${esc(existing?.visualSpec && Object.keys(existing.visualSpec).length ? JSON.stringify(existing.visualSpec, null, 2) : '')}</textarea></label>
     <label class="field"><span>私有备注（永不外发）</span>
       <textarea name="privateNotes" rows="2" maxlength="1024" placeholder="作者私有记录，绝不发往供应商">${esc(existing?.privateNotes || '')}</textarea></label>
     <label class="opt-in"><input type="checkbox" name="strictBranch" ${existing?.strictBranch ? 'checked' : ''}>
@@ -191,12 +195,25 @@ function entityEditor(ui, existing = null) {
       const [ext, br = ''] = tok.split('@');
       return {externalId: ext.trim(), branchId: br.trim()};
     });
+    const rawVisualSpec = String(form.get('visualSpecJson') || '').trim();
+    let visualSpec = {};
+    if (rawVisualSpec) {
+      try {
+        visualSpec = JSON.parse(rawVisualSpec);
+      } catch {
+        throw new Error('visualSpec 须为合法的 JSON 对象（留空表示清空）');
+      }
+      if (!visualSpec || typeof visualSpec !== 'object' || Array.isArray(visualSpec)) {
+        throw new Error('visualSpec 须为 JSON 对象（例如 {"heightCm": 155}）');
+      }
+    }
     const payload = {
       name: form.get('name').trim(),
       aliases: split(form.get('aliases')),
       tags: split(form.get('tags')),
       publicDesc: form.get('publicDesc').trim(),
       allowPublicDesc: form.get('allowPublicDesc') === 'on',
+      visualSpec,
       privateNotes: form.get('privateNotes').trim(),
       externalMappings: mappings,
       strictBranch: form.get('strictBranch') === 'on',
@@ -261,7 +278,11 @@ async function bindingEditor(ui, entityId, existing = null) {
       <label class="field"><span>角度/神态检索标签（逗号分隔，如 up, smile, profile）</span>
         <input name="condTags" value="${esc((existing?.conditions?.tags || []).join(', '))}" maxlength="160" placeholder="up, three_quarter, smile, winter"></label>
     </div>
-    <label class="field"><span>私有备注</span>
+    <label class="field"><span>第 3 层 · 随图造型锚定词 assetPrompt（图在词在；写本参考图的服装剪裁、腰位锚点与发饰侧别，受实体外发开关控制）</span>
+      <textarea name="assetPrompt" rows="3" maxlength="480" placeholder="例如：保留短款微露腰水手服原剪裁，百褶短裙裙腰锚定在肚脐下中低腰">${esc(existing?.assetPrompt || '')}</textarea></label>
+    <label class="field"><span>第 3 层 · 评委防走样要点 judgeNote（可选，随图发往服设评委席核验）</span>
+      <textarea name="judgeNote" rows="2" maxlength="240" placeholder="例如：核验短款上衣未被拉长，裙腰未拉高成模特长腿">${esc(existing?.judgeNote || '')}</textarea></label>
+    <label class="field"><span>私有备注（永不外发）</span>
       <input name="notes" value="${esc(existing?.notes || '')}" maxlength="512"></label>`;
 
   const back = btn('semantic-library', '返回资产库', 'plain mini', '', 'back');
@@ -299,6 +320,8 @@ async function bindingEditor(ui, entityId, existing = null) {
       purpose: form.get('purpose'),
       variant: form.get('variant').trim(),
       roleLabel: (form.get('roleLabel') || '').trim(),
+      assetPrompt: (form.get('assetPrompt') || '').trim(),
+      judgeNote: (form.get('judgeNote') || '').trim(),
       conditions: {...(existing?.conditions || {}), tags: condTags},
       status: form.get('status'),
       priority: Number(form.get('priority') || 50),

@@ -444,7 +444,7 @@ class SemanticLibrary:
         allowed = [
             "id", "rev", "entity_id", "entity_rev", "material_id", "material_version",
             "purpose", "variant", "status", "priority", "conditions", "source", "sourceRun", "notes",
-            "cropBox", "roleLabel",
+            "cropBox", "roleLabel", "assetPrompt", "judgeNote",
         ]
         fields(params, allowed, label="资产绑定")
         with self.providers.send_lock, self.db.tx() as tx:
@@ -468,6 +468,8 @@ class SemanticLibrary:
                 priority = bounded(params.get("priority", 50), 0, 1000, "优先级")
                 crop_box = _clean_crop_box(params.get("cropBox"), mat["image"]["width"], mat["image"]["height"])
                 role_label = text_value(params.get("roleLabel", ""), 80, "参考图角色说明", empty=True).strip()
+                asset_prompt = acg_layout.clean_asset_prompt(params.get("assetPrompt", ""))
+                judge_note = acg_layout.clean_judge_note(params.get("judgeNote", ""))
                 rev = 0
                 payload = {
                     "conditions": _clean_conditions(params.get("conditions")),
@@ -476,6 +478,8 @@ class SemanticLibrary:
                     "materialSha256": mat["image"]["sha256"],
                     "notes": text_value(params.get("notes", ""), 512, "私有备注", empty=True, lines=True).strip(),
                     "roleLabel": role_label,
+                    "assetPrompt": asset_prompt,
+                    "judgeNote": judge_note,
                 }
             else:
                 rev = old["rev"]
@@ -500,6 +504,12 @@ class SemanticLibrary:
                 role_label = text_value(
                     params.get("roleLabel", old.get("roleLabel", "")), 80, "参考图角色说明", empty=True
                 ).strip()
+                asset_prompt = acg_layout.clean_asset_prompt(
+                    params["assetPrompt"] if "assetPrompt" in params else old.get("assetPrompt", "")
+                )
+                judge_note = acg_layout.clean_judge_note(
+                    params["judgeNote"] if "judgeNote" in params else old.get("judgeNote", "")
+                )
                 payload = {
                     "conditions": _clean_conditions(params["conditions"]) if "conditions" in params else old.get("conditions", {}),
                     "source": text_value(params.get("source", old.get("source", "author")), 64, "来源", empty=True).strip() or "author",
@@ -507,6 +517,8 @@ class SemanticLibrary:
                     "materialSha256": mat["image"]["sha256"],
                     "notes": text_value(params.get("notes", old.get("notes", "")), 512, "私有备注", empty=True, lines=True).strip(),
                     "roleLabel": role_label,
+                    "assetPrompt": asset_prompt,
+                    "judgeNote": judge_note,
                 }
 
             check(_allowed_purpose_for_kind(ent["kind"], purpose),
@@ -537,7 +549,8 @@ class SemanticLibrary:
                         other_payload = {
                             k: other.get(k)
                             for k in ("conditions", "source", "sourceRun", "materialSha256",
-                                      "notes", "cropBox", "croppedImage", "roleLabel")
+                                      "notes", "cropBox", "croppedImage", "roleLabel",
+                                      "assetPrompt", "judgeNote")
                             if other.get(k) is not None
                         }
                         store(
@@ -1181,7 +1194,7 @@ def check_live_revocations(db, tx, resolved: dict, external_connections: list[di
 
     live = build_live_scope(db, tx)
     described = {field.get("entity_id") for field in resolved.get("projectedFields", [])
-                 if field["source"].endswith((".publicDesc", ".visualSpec"))}
+                 if field["source"].endswith((".publicDesc", ".visualSpec", ".assetPrompt", ".judgeNote"))}
     for ent_ref in resolved.get("resolvedEntities", []):
         eid = ent_ref.get("entity_id")
         if not eid:
@@ -2004,6 +2017,8 @@ def resolve_scene(
             "material_version": mat["version"],
             "label": b.get("roleLabel") or mat["label"],
             "roleLabel": b.get("roleLabel", ""),
+            "assetPrompt": b.get("assetPrompt", ""),
+            "judgeNote": b.get("judgeNote", ""),
             "purpose": b["purpose"],
             "variant": b["variant"],
             "status": b["status"],
@@ -2216,14 +2231,24 @@ def resolve_scene(
                 local_only.append({"kind": "publicDesc_blocked", "entity_id": ent["id"], "name": ent["name"],
                                    "reason": "未开启描述外发开关，描述文字仅留在本机"})
 
+    entities_by_id = {
+        s["entity_id"]: s["entity"]
+        for s in [*visible_char_slots, *([place_slot] if place_slot else []), *fixed_slots]
+        if s and s.get("entity") is not None
+    }
     acg_info = acg_layout.compile_acg_layout(
         request_text=request_text,
         camera_mode=cmp_cfg.get("cameraPreset", "off"),
         project_visual_spec=bool(cmp_cfg.get("projectVisualSpec", False)),
+        project_asset_prompt=bool(cmp_cfg.get("projectAssetPrompt", False)),
+        topology_guard=cmp_cfg.get("topologyGuard", "auto"),
+        camera_override=cmp_cfg.get("cameraOverride", ""),
         visible_char_slots=[*visible_char_slots, *unregistered_char_slots],
         place_slot=place_slot,
         place_hint=place_slot["name"] if place_slot else (place_ext or ""),
         fixed_slots=fixed_slots,
+        selected_refs=raw_selected,
+        entities_by_id=entities_by_id,
         snapshot_v2_doc=v2_doc,
     )
     if acg_info is not None:
@@ -2307,6 +2332,8 @@ def resolve_scene(
         out["acgLayout"] = acg_info
         hash_payload["acgLayout"] = {
             "preset": acg_info["preset"],
+            "topologyGuard": acg_info["topologyGuard"],
+            "bypassFaceRefine": acg_info["bypassFaceRefine"],
             "seatRubricPatches": acg_info["seatRubricPatches"],
         }
     out["resolutionHash"] = digest(hash_payload)

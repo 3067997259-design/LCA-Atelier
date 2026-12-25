@@ -1,6 +1,6 @@
 # Atelier 画室
 
-**二代画室（当前主干 v3.3.0 / `edition.p07`）**　[版本清单](atelier-edition.json) · [v3.3 操作说明](v2-p07/v2/README.md) · [Persist-07 总结](docs/atelier-v2-p07-summary.md) · [开发路线图](docs/atelier-v2-roadmap.md) · [给 LCA 的世界引擎需求参考](docs/atelier-v2-world-engine-requirements.md) · [第三轮联调结果](docs/atelier-v2-lca-round3-result.md) · [v3.1 历史说明](v2-m31/v2/README.md)
+**二代画室（当前主干 v3.3.0 / `edition.p07`）**　[版本清单](atelier-edition.json) · [v3.3 操作说明](v2-p07/v2/README.md) · [四层构图与七档机位规范](docs/atelier-v2-acg-layout-presets.md) · [Persist-07 总结](docs/atelier-v2-p07-summary.md) · [开发路线图](docs/atelier-v2-roadmap.md) · [给 LCA 的世界引擎需求参考](docs/atelier-v2-world-engine-requirements.md) · [第三轮联调结果](docs/atelier-v2-lca-round3-result.md) · [v3.1 历史说明](v2-m31/v2/README.md)
 
 ## 一代画室与早期实验
 

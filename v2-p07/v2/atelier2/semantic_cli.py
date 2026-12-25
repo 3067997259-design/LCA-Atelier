@@ -66,6 +66,26 @@ def _resolve_cli_visual_spec(args, *, kind: str | None = None) -> dict | None:
     return None
 
 
+def _read_text_file(file_path: str) -> str:
+    p = plain(Path(os.path.abspath(file_path)))
+    check(p.is_file() and p.stat().st_size <= 65536, "文本文件不存在或超过 64 KiB", "file")
+    return p.read_text(encoding="utf-8").strip()
+
+
+def _resolve_cli_asset_fields(args) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if getattr(args, "asset_preset", None):
+        from .acg_layout import canonical_asset_prompt
+        out.update(canonical_asset_prompt(args.asset_preset))
+    if getattr(args, "asset_prompt_file", None):
+        out["assetPrompt"] = _read_text_file(args.asset_prompt_file)
+    elif getattr(args, "asset_prompt", None) is not None:
+        out["assetPrompt"] = args.asset_prompt.strip()
+    if getattr(args, "judge_note", None) is not None:
+        out["judgeNote"] = args.judge_note.strip()
+    return out
+
+
 def register(command, number):
     # --- entity ---
     p = command("entity list", "列出语义实体与绑定")
@@ -131,9 +151,16 @@ def register(command, number):
     p.add_argument("--priority", type=int, default=50, help="优先级 0–1000")
     p.add_argument("--branch", help="限定分支条件")
     p.add_argument("--perspective", choices=("first_person", "third_person", "any"))
+    p.add_argument("--role-label", default="", help="外发图号角标，如 晴汐夏装全身正面")
+    ap_c = p.add_mutually_exclusive_group()
+    ap_c.add_argument("--asset-prompt", help="随图外发的造型剪裁与防走样锚定词")
+    ap_c.add_argument("--asset-prompt-file", help="随图造型锚定词文本文件路径")
+    ap_c.add_argument("--asset-preset", choices=("taozi_outing", "taozi_home", "qingxi_summer"),
+                      help="套用内置造型绑定锚定预设（含 assetPrompt 与 judgeNote）")
+    p.add_argument("--judge-note", help="发往服设评委席的该图防走样要点（可选）")
     p.add_argument("--notes", default="", help="私有备注")
 
-    p = command("binding update", "按期望修订更新绑定（状态/版本/服装/优先级）")
+    p = command("binding update", "按期望修订更新绑定（状态/版本/服装/优先级/随图锚定词）")
     p.add_argument("id", help="绑定 ID")
     p.add_argument("--expect", type=number, required=True, help="当前绑定修订号")
     p.add_argument("--material", help="素材 ID")
@@ -145,6 +172,13 @@ def register(command, number):
     p.add_argument("--variant", help="服装或变体")
     p.add_argument("--status", choices=("candidate", "adopted", "default", "disabled"))
     p.add_argument("--priority", type=int)
+    p.add_argument("--role-label", help="外发图号角标")
+    ap_u = p.add_mutually_exclusive_group()
+    ap_u.add_argument("--asset-prompt", help="更新随图造型锚定词（传空字符串清空）")
+    ap_u.add_argument("--asset-prompt-file", help="从文本文件更新随图造型锚定词")
+    ap_u.add_argument("--asset-preset", choices=("taozi_outing", "taozi_home", "qingxi_summer"),
+                      help="套用内置造型绑定锚定预设（含 assetPrompt 与 judgeNote）")
+    p.add_argument("--judge-note", help="更新该图评委防走样要点（传空字符串清空）")
     p.add_argument("--notes")
 
     p = command("binding register-run", "将已交付运行显式登记为候选素材绑定（不自动设为默认）")
@@ -287,6 +321,9 @@ def execute(args):
             "purpose": args.purpose, "variant": args.variant, "status": args.status,
             "priority": args.priority, "conditions": cond, "notes": args.notes,
         }
+        if args.role_label:
+            payload["roleLabel"] = args.role_label
+        payload.update(_resolve_cli_asset_fields(args))
         if args.crop is not None:
             payload["cropBox"] = args.crop
         if args.id:
@@ -298,10 +335,11 @@ def execute(args):
             payload["cropBox"] = args.crop
         for attr, key in (("material", "material_id"), ("version", "material_version"),
                           ("purpose", "purpose"), ("variant", "variant"), ("status", "status"),
-                          ("priority", "priority"), ("notes", "notes")):
+                          ("priority", "priority"), ("role_label", "roleLabel"), ("notes", "notes")):
             v = getattr(args, attr)
             if v is not None:
                 payload[key] = v
+        payload.update(_resolve_cli_asset_fields(args))
         return call("/api/semantic/binding", payload)
     if k == "binding register-run":
         payload = {"run": args.run, "entity_id": args.entity, "purpose": args.purpose, "variant": args.variant}

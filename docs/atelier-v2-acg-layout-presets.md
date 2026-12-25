@@ -1,53 +1,68 @@
-# Atelier v3.3+ ACG 构图定标、七档演出机位与 `visualSpec` 动态提示词规范
+# Atelier v3.3+ 四层解耦构图定标、七档演出机位与随图锚定规范
 
-本文档记录 `v2-p07/v2/atelier2/acg_layout.py` 及相关节点（`AssetCompose`、`LLM` 导演、`Generate`、`VisionJudge`、`scenelab_geometry`）的视觉定标原理、四层拼装文案与联动豁免规则。
+本文档记录 `v2-p07/v2/atelier2/acg_layout.py` 及相关节点（`AssetCompose`、`LLM` 导演、`Generate`、`VisionJudge`、`BoundedRepair`、`scenelab_geometry`）的四层解耦设计、零改码积木开关与评委联动规则。
 
 ## 1. 背景与核心问题
 
-在天台双人看书等全身横幅测试中，即使角色投影严格满足 `5.5～6.0` 头身且解剖结构合理，画面第一眼仍易产生“两位 `170 cm+` 高挑女生”的身高错觉。根因在于人脑前 0.1 秒并非通过数头身比判断绝对身高，而是解码以下四条光学与剪影线索：
+在天台双人看书与局部手部特写实测中暴露出三类根因：
 
-1. **视平线 `EL`（`アイレベル`）落入胸腰盲区（`98～130 cm` 平拍）**：缺乏第三灭点纵向收敛提示时，观众默认采用日常平视视高（约 `158～162 cm`）解码；一旦少女角色的双肩与整颗头部顶破远方地平线耸入上空，即触发 ACG 演出中对高挑角色的编码。
-2. **`95%+` 顶天立地纵向满框率**：缺少头顶负空间（`天留白 ≥ 2 × 地留白`）将日常少女压缩为近景满框立柱。
-3. **同头身比下的高分腰线与成人四肢锥度**：头身比无法约束头肩宽比（`1 : 1.45～1.55` 窄溜肩 vs `1 : 1.85` 成人宽肩）、高腰直筒立柱剪影（`I-line` vs `A-line` 下沉重心）以及细长跟腱与窄脚踝。
-4. **环境与贴身道具缩水**：抽象厘米数难以约束生图模型，须改用身体接触部位与双肩/鞋长相对尺（如手腕粗细的 `115 cm` 顶栏抵在 `161 cm` 角色腋下偏低的上背部、`20 cm` 混凝土挡台没过脚踝至小腿下段、摊开 B5 笔记本总宽与少女双肩外缘等宽）。
+1. **视平线 `EL` 盲区与满框显高**：`98～130 cm` 平拍导致少女双肩与头部顶破远方地平线，叠加 `95%+` 纵框占比与设施缩水，造成 `170 cm+` 巨人错觉。
+2. **实体层与具体立绘服设混写导致改衣与串装**：把“上衣下摆自然垂落遮住高腰连接处”写进实体层后，虽然压低了腿长错觉，却擅自把晴汐夏装原本的**短款微露腰水手服**拉长了，且换装时必然串装。
+3. **局部特写评委豁免过宽导致遗漏拓扑破绽**：手部特写只查手部解剖、未设永不豁免的通用物理拓扑红线，导致笔记本左侧出现“书页脱离书脊画飞”却三席高分通过。
 
-同时，把硬框尺度与表演指令混在同一导演节点会导致顾此失彼（例如严防矮栏搭肘时若丢失“双脚离挡台前移 `25～35 cm` 形成 `10°～12°` 斜倚倾角”，角色会贴紧挡台僵直站立）。因此架构上将**“硬框机位与实体比例尺（上游确定性编译器）”**与**“松弛重心与互动表演（`Director` 节点）”**彻底解耦。
+为此将提示词与评审规则按是否依赖具体艺术资产彻底拆分为**四层正交结构**，并全部保持为画布节点与数据库的可编辑参数（零改码搭积木）：
 
-## 2. 四块动态拼装文案
-
-### 2.1 导演节点（`Director`）系统职责文案
-
-由 `acg_layout.DIRECTOR_SYSTEM_COPY` 提供，默认装载于 `scene-reviewed-studio` 模板的 `director` 节点：
-
-- 服从上游锁定的视平线 `EL` 切位与占框上限，严禁在日常平视预设下擅自下探至 `90～135 cm` 胸腰盲区；
-- 背靠带挡台护栏、矮墙或桌沿时，强制双脚向内侧步道前移 `25～35 cm` 留出 `10°～12°` 自然斜倚倾角，区分承重腿与微松腿，持书躯干朝同伴自然微转打开 `25°～35°`；
-- 将档案中的“角色自身左/右侧不对称配饰”直接换算为画面左/右可见方位。
-
-### 2.2 语义资产库 `SemanticLibrary.visualSpec`
-
-`semantic_entities` 支持在签名 JSON `payload` 中持久化强类型 `visualSpec`（外发投影严格受同一实体的 `allowPublicDesc` 授权与实时撤销门控保护）：
-
-- **角色（`character`）**：`heightCm`、`headRatio`、`shoulderToHeadWidth`、`bodyPrompt`、`judgePrompt`（内置 `taozi` `161 cm / 6.0 H` 与 `qingxi` `155 cm / 5.5 H` 预设；未登记的 `visual-snapshot/2` 涌现居民在 `missingActor="describe"` 下自动按 `appearance / visualIdentityAnchor` 编译多元体型兜底定标文案）。
-- **场所（`place`）**：`railTopCm`、`curbCm`、`shelfTopCm`、`tileCm`、`scalePrompt`（内置 `rooftop` 与 `library` 硬模数反衬预设）。
-- **物件（`object`）**：`openWidthCm`、`heightCm`、`bodyAnchor`、`scalePrompt`（内置 `notebook` 满肩宽 B5 与 `book` 头长等比预设）。
-- **CLI 管理**：`atelier.cmd entity create` 与 `entity update` 支持 `--visual-preset {taozi,qingxi,rooftop,library,notebook,book}`、`--visual-spec <JSON>` 或 `--visual-spec-file <path>`。
-
-### 2.3 七档演出机位状态机（`CameraPreset`）与评委豁免联动
-
-`AssetCompose` 节点提供 `cameraPreset`（`off` / `auto` / 0～6 显式档位）与 `projectVisualSpec` 开关。在 `auto` 模式下，80% 常规日常幕默认锁定档位 0，命中明确戏剧或受限视角线索时整包切换画师构图文案与 `VisionJudge` 席位豁免条文：
-
-| 档位标识 | 演出定位与触发情境 | 画师端核心几何约束 | 评委席（`VisionJudge`）联动核验 / 豁免 |
+| 层级 | 存放与编辑位置 | 核心职责（写什么） | 严禁混入什么 |
 | :--- | :--- | :--- | :--- |
-| `neutral_slice_of_life` | 默认锁（日常交谈、看书、散步、平地递接） | `162 cm` 平视微俯 `-7°`、`55mm` 中焦；`EL` 落在上起 `30%～35%` 齐平或高于最高少女发顶；人物占画高 `56%～68%`，天留白 `≥ 2×` 地留白 | `Seat 1` 严查低机位破头、严查 `90%+` 顶天立地满框及设施缩水 |
+| **第 1 层 · 引擎与工作流法则层** | `acg_layout.py` 内置通用算式/机位 + 画布节点面板参数（可关、可覆写） | 动态身高反解视平线 `EL`、7 档镜头光学约束、导演通用受力与画幅锁定、**永不豁免的通用物理拓扑红线（防断页/悬浮/穿模）**、评委机位条件豁免与无头/远景跳过精修短路 | 任何具体角色名、固定写死身高（如 `161cm`）、具体季节服装款式 |
+| **第 2 层 · 语义实体固有层** | 数据库 `SemanticEntity.visualSpec`（CLI / 网页语义库编辑，随世界包导出） | 角色跨服装不变的**裸体格与骨相**（`heightCm`、`headRatio`、`shoulderToHeadWidth`、`bodyPrompt`、`judgePrompt`）；场所真实建筑尺度（护栏、书架、地砖）；物件物理尺寸与装订结构 | 某一季特定服装的剪裁、裙摆、鞋袜（否则换装必串装） |
+| **第 3 层 · 艺术资产绑定层** | 数据库 `AssetBinding.assetPrompt` / `judgeNote`（绑在具体 `material_id + variant` 上，CLI / 网页编辑） | **图在词在，图换词换**：这张参考图本身画了什么、防走样锚点与专属配饰侧别（如晴汐夏装“保持短款微露腰原剪裁 + 百褶短裙腰位锚定在肚脐下中低腰防高腰长腿”） | 通用镜头机位指令、与本参考图无关的其他季节服饰 |
+| **第 4 层 · 单幕动态演出层** | `SceneInput` / `visual-snapshot/2` 单次请求 | 这一秒的动作、情绪、时间光线、第一人称隐身观察者、未登记涌现居民的 `visualIdentityAnchor` | 篡改第 1 层视平线/画幅或第 3 层参考图的固有服装剪裁 |
+
+## 2. 零改码积木开关（保持画布自由拼装）
+
+所有新增能力均以节点面板参数形式暴露，老工作流与自定义非 ACG 流默认不受侵扰：
+
+- **`AssetCompose` 节点**：
+  - `cameraPreset`：`off` / `auto` / 0–6 显式档位（`off` 时完全不注入 ACG 机位词）；
+  - `topologyGuard`：`auto`（随机位自动开）/ `on`（始终开）/ `off`（关闭，用于超现实/浮空构图）；
+  - `projectVisualSpec`（开关）：控制是否投影第 2 层实体固有体格与建筑硬模数；
+  - `projectAssetPrompt`（开关）：控制是否投影第 3 层本次命中 `selectedRefs` 的 `assetPrompt` 与 `judgeNote`；
+  - `cameraOverride`（可选多行文本框）：留空走内置机位，填字则直接覆盖第 1 层机位说明。
+- **`Generate` 节点**：
+  - `bypassOnAcgFaceSkip`（默认 `False`，`scene-reviewed-studio` 模板对 `refine_paint` / `fallback_refine` 开启）：命中 `limb_insert` / `super_long` 时在预估期直接标记跳过（不预留外发动作与费用），执行期零成本直传上游底图给下游评委。
+- **`VisionJudge` 节点**：
+  - `applyAcgPatches`（默认 `True`）：控制是否叠加机位补丁与物理拓扑红线；自定义特殊评委节点可单独关闭。
+- **`BoundedRepair` 复审**：
+  - `rejudge` 复审席自动接收合并去重后的 `seatRubricPatches["rejudge"]`（包含机位豁免、永不豁免物理拓扑红线、命中参考图 `judgeNote` 与实体体格要点）。
+
+## 3. 七档演出机位状态机（`CameraPreset`）与评委分席路由
+
+在 `auto` 模式下，常规日常幕默认锁定档位 0，并按本幕出场实体的 `heightCm` / `standingHeightCm` 动态调用 `solve_neutral_el_camera()` 计算 `EL`；命中戏剧或受限视角线索时整包切换：
+
+| 档位标识 | 演出定位与触发情境 | 第 1 层核心光学约束 | 评委条件豁免（不豁免画框内物理拓扑红线） |
+| :--- | :--- | :--- | :--- |
+| `neutral_slice_of_life` | 默认锁（日常交谈、看书、散步、平地递接） | 按在场角色身高动态解算 `EL` 高度与微俯角、`55mm` 中焦；`EL` 落在上起 `30%～35%`；占画高 `56%～68%`，天留白 `≥ 2×` 地留白 | `Seat 1` 严查低机位破头、顶天立地满框及设施缩水 |
 | `low_angle_aori` | 突发紧张对峙、下定决心、踮脚够高处书架 | `25～50 cm` 低位、`+20°～+32°`、`28～35mm` 广角；强制建筑竖线向上第 3 灭点收敛或底沿前景参照 | `Seat 1` 豁免天际线不破头与平视身高直测，改查纵向第 3 灭点收敛 |
-| `high_angle_fukan` | 孤立无援、委屈退缩、秘密撞破僵住 | `230～320 cm` 高位、`-28°～-42°`、限定 `50～70mm` 中长焦防大头球面畸变，连续地面网格铺满背景 | `Seat 1` 允许 `4.6～5.3` 俯视短缩投影头身，查接地阴影与防广角球面畸变 |
-| `occluded_peek` | `H08` 隔物暗中观察、偶遇停步、欲言又止 | `85～105mm` 浅景深，单侧 `20%～30%` 虚化前景遮挡（书架缝、门框、柱影），聚焦中景上半身 | `Seat 1 & 2` 豁免双脚完整入镜与远近身高像素反推，查遮挡层次与上半身配饰 |
-| `dutch_tilt` | 心理动摇、尴尬冷场、突发误会失衡 | 取景框与背景视平线滚转倾斜 `10°～14%` + 偏置留白；人物自身承重线须与真实重力方向保持平行站稳 | `Seat 1` 允许背景等角倾斜，严查人物未发生失重歪倒 |
-| `limb_insert` | 山田尚子式手部/足部情绪局部切镜 | `85mm` 浅景深主动裁切头部于画外，聚焦双手交接微形变或鞋尖内扣与裙摆张力 | `Seat 1/2/3` 全面豁免五官、发饰与全身头身比，改查局部手足解剖与淡彩质感 |
-| `super_long` | 章节余韵、黄昏入夜、疏离或静默远景 | 人物占画高压缩至 `18%～26%`，环境占 `75%+`；微小脸部采用日系远景留白概括，禁塞繁琐五官黑线 | `Seat 1/2/3` 全面豁免微小五官细节与细小发夹严审，查大色块、剪影高矮与环境光影 |
+| `high_angle_fukan` | 孤立无援、委屈退缩、秘密撞破僵住 | `230～320 cm` 高位、`-28°～-42°`、`50～70mm` 中长焦防大头畸变，连续地面网格铺满背景 | `Seat 1` 允许俯视短缩投影头身，查接地阴影与防广角球面畸变 |
+| `occluded_peek` | `H08` 隔物暗中观察、偶遇停步、欲言又止 | `85～105mm` 浅景深，单侧 `20%～30%` 虚化前景遮挡，聚焦中景上半身 | `Seat 1 & 2` 豁免双脚完整入镜与远近身高反推，查遮挡层次与上半身配饰 |
+| `dutch_tilt` | 心理动摇、尴尬冷场、突发误会失衡 | 取景框滚转倾斜 `10°～14%` + 偏置留白；人物自身承重线须与场景重力方向保持平行 | `Seat 1` 允许背景等角倾斜，严查人物未失重歪倒 |
+| `limb_insert` | 手部/足部情绪局部切镜（触发 `bypassFaceRefine`） | `85mm` 浅景深裁切头部于画外，聚焦双手/双脚微受力与道具交互 | `Seat 1/2/3` **仅豁免画框外被裁切的人脸/发饰/全身头身比**；严查入镜手足解剖、入镜袖口（保留第 3 层绑定词）与画框内道具拓扑完整（严禁飞页/断页） |
+| `super_long` | 章节余韵、黄昏入夜、静默远景（触发 `bypassFaceRefine`） | 人物占画高 `18%～26%`，环境占 `75%+`；微小脸部概括留白 | `Seat 1/2/3` 仅豁免微小五官与细小发夹，查主服装色块、剪影高矮与大环境结构连通 |
 
-## 3. 离线几何投影器 `pitch` 扩展
+评委分席路由：
+- **`Seat 1`（空间与几何）**：第 1 层机位约束 + **永不豁免物理拓扑红线** + 第 2 层场所/物件硬模数；
+- **`Seat 2`（服设与配饰一致）**：命中参考图的第 3 层 `judgeNote` + 对应机位豁免；
+- **`Seat 3`（体格与综合完整）**：第 2 层实体固有 `judgePrompt`（`limb_insert` 省略）+ **永不豁免物理拓扑红线** + 对应机位豁免。
 
-`scenelab_model.py`、`scenelab_geometry.py` 与 `scenelab_compile.py` 现支持在镜头 `camera` 中声明可选俯仰角 `pitch`（单位：度，范围 `[-60, 60]`，省略或为 `0` 时与既有水平针孔/正投影公式逐位一致）：
+## 4. 权限门控、CLI 与网页端管理
 
-- 当透视相机设置非零 `pitch`（如 `height=162, pitch=-7.2, fov=25`）时，投影器按绕相机横轴旋转后的针孔矩阵计算三维点落点，并在 `camera["horizonPx"]` 输出精确视平线 `EL` 像素纵坐标，同时可由 `acg_layout.solve_neutral_el_camera()` 根据在场角色身高反解满足目标占框比与天留白的平视微俯相机参数。
+- **安全门控一致**：第 2 层 `visualSpec` 与第 3 层 `assetPrompt` / `judgeNote` 统一受所属实体 `allowPublicDesc` 外发开关与 `check_live_revocations` 实时撤销门控保护（私有 `notes` 永不外发），并完整进入 `resolutionHash`。
+- **CLI 管理**：
+  - 实体层：`atelier.cmd entity create|update` 支持 `--visual-preset {taozi,qingxi,rooftop,library,notebook,book}`、`--visual-spec <JSON>`、`--visual-spec-file <path>`；
+  - 绑定层：`atelier.cmd binding create|update` 支持 `--asset-preset {taozi_outing,taozi_home,qingxi_summer}`、`--asset-prompt <text>`、`--asset-prompt-file <path>`、`--judge-note <text>`、`--role-label <text>`。
+- **网页端（`web/semantic.js`）**：语义资产库的实体编辑框已提供 `visualSpec` JSON 编辑，绑定编辑框已提供 `assetPrompt` 与 `judgeNote` 编辑，无需改源码即可维护全部四层设定。
+
+## 5. 离线几何投影器 `pitch` 扩展
+
+`scenelab_model.py`、`scenelab_geometry.py` 与 `scenelab_compile.py` 支持镜头 `camera.pitch`（度，范围 `[-60, 60]`，省略或为 `0` 时与水平针孔/正投影逐位一致），并在 `camera["horizonPx"]` 输出精确视平线纵坐标，可与 `acg_layout.solve_neutral_el_camera()` 配合做离线比例校验。

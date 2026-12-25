@@ -498,7 +498,10 @@ def project(graph, lock, body, stop=None, *, resolution=None):
                 elif not spec.get("usePrompt"):
                     note_parts.append("不附原题文字。")
                 aliases = preview_aliases(key)
-                acg_patches = (((resolution or {}).get("acgLayout") or {}).get("seatRubricPatches") or {})
+                acg_patches = (
+                    (((resolution or {}).get("acgLayout") or {}).get("seatRubricPatches") or {})
+                    if spec.get("applyAcgPatches", True) else {}
+                )
                 for idx, seat in enumerate(seats, 1):
                     notes = f"候选后附 {len(j_refs)} 张对照图" if seat.get("sendRefs") and j_refs else "不附对照图"
                     base_rub = seat.get("rubric") or spec.get("rubric", "")
@@ -560,13 +563,19 @@ def project(graph, lock, body, stop=None, *, resolution=None):
                                                                      include_variant=False)
                     spec["rejudgeSpec"] = rej_sub
                 action_cnt = 1 + (1 if has_rejudge else 0)
+                acg_rejudge_patch = (((resolution or {}).get("acgLayout") or {}).get("seatRubricPatches") or {}).get("rejudge", "")
+                eff_rejudge_rub = (
+                    f"{rej_sub['rubric']}\n{acg_rejudge_patch}"
+                    if (has_rejudge and acg_rejudge_patch and acg_rejudge_patch not in rej_sub["rubric"])
+                    else (rej_sub["rubric"] if has_rejudge else "")
+                )
                 preview_note = (
                     f"【条件有界返修（初审过关立即释放额度，最多触发 1 次）】\n"
                     f"返修模型：{rep_sub['model']}（附带参考 {len(r_refs)} 张）"
                     + "\n修图会收到未通过的候选、缺陷诊断和原镜头。"
                     + (f"\n复审评委：{rej_sub['connectionName']} · {rej_sub['model']} · {rej_sub['target']}"
                        f"\n独立复核返修图和原镜头，另附 {len(rej_sub.get('refs', []))} 张参考图。"
-                       f"\n{rej_sub['rubric']}" if has_rejudge else "")
+                       f"\n{eff_rejudge_rub}" if has_rejudge else "")
                     + f"\n原镜头说明：{r_text}"
                     + ("\n两次均把待处理图片放在首位，对照顺序相同。" if has_rejudge else "")
                     + ("\n" + "；".join(rep_sub["attachmentLabels"][1:]) if r_refs else "")
@@ -587,6 +596,13 @@ def project(graph, lock, body, stop=None, *, resolution=None):
                 skipped.append(key)
                 continue
             use_draft = bool(spec.get("useDraft"))
+            if (
+                use_draft
+                and spec.get("bypassOnAcgFaceSkip")
+                and bool(((resolution or {}).get("acgLayout") or {}).get("bypassFaceRefine"))
+            ):
+                skipped.append(key)
+                continue
             use_mask = bool(spec.get("useMask"))
             if spec["kind"] in ("text", "vision_text"):
                 purposes_list = []

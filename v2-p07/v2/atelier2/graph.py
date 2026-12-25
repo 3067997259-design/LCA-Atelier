@@ -662,7 +662,10 @@ def _reviewed_studio():
     by_id = {n["id"]: n for n in result["nodes"]}
     # Both drawing steps receive the author's constraints even if the text-only director omits them.
     # Attachment numbers are assigned to each request by the sender, never by the director.
-    by_id["compose"]["data"].update(cameraPreset="auto", projectVisualSpec=True)
+    by_id["compose"]["data"].update(
+        cameraPreset="auto", topologyGuard="auto", projectVisualSpec=True, projectAssetPrompt=True,
+    )
+    by_id["refine_paint"]["data"]["bypassOnAcgFaceSkip"] = True
     director = by_id["director"]["data"]
     director["instruction"] = acg_layout.DIRECTOR_SYSTEM_COPY
     by_id["refine_brief"]["data"]["template"] = (
@@ -697,7 +700,7 @@ def _reviewed_studio():
         node("PromptFormat", "fb_refine_brief", 4220, 700, slotCount=1,
              template="【锁定原镜头与角色对位】\n{in1}\n保持新底稿的场所、机位、动作和物件状态，仅修正五官、服装细节与笔触。"),
         node("Generate", "fallback_refine", 4560, 400,
-             useDraft=True, draftOrder="draft-first", refMode="port", requireRefs=True,
+             useDraft=True, bypassOnAcgFaceSkip=True, draftOrder="draft-first", refMode="port", requireRefs=True,
              inlineRoleLabels=True, promptPrefix="在已选底稿上局部精修，锁住场景和空间关系。"),
         node("Pair", "fb_candidates", 4900, 400, count=1),
         node("BlindAnonymize", "fb_anonymize", 5240, 400),

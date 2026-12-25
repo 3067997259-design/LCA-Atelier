@@ -688,6 +688,7 @@ class Providers(Registry):
             modelName=seats[0]["modelName"],
             rubric=rubric1,
             usePrompt=use_prompt,
+            applyAcgPatches=bool(data.get("applyAcgPatches", True)),
             useRefs=use_refs,
             refsSeats=refs_seats,
             maxSide=max_side,
@@ -883,6 +884,7 @@ class Providers(Registry):
         dynamic_refs = (n["type"] == PREFIX + "Generate" and data.get("refMode") == "port") or llm_use_refs
         require_refs = bool(data.get("requireRefs", False)) if (n["type"] == PREFIX + "Generate" and dynamic_refs) else False
         use_draft = n["type"] == PREFIX + "Generate" and bool(data.get("useDraft", False))
+        bypass_on_acg_face_skip = use_draft and bool(data.get("bypassOnAcgFaceSkip", False))
         use_mask = n["type"] == PREFIX + "Generate" and bool(data.get("useMask", False))
         draft_order = data.get("draftOrder", "draft-first") if use_draft else "draft-first"
         inline_role_labels = n["type"] == PREFIX + "Generate" and bool(data.get("inlineRoleLabels", False))
@@ -938,6 +940,7 @@ class Providers(Registry):
             dynamicRefs=dynamic_refs,
             requireRefs=require_refs,
             useDraft=use_draft,
+            bypassOnAcgFaceSkip=bypass_on_acg_face_skip,
             draftOrder=draft_order,
             useMask=use_mask,
             inlineRoleLabels=inline_role_labels,
@@ -2204,8 +2207,9 @@ class Providers(Registry):
             check(prompt_port is not None and type(prompt_port.get("text")) is str,
                   "评委题面约束端口缺少有效文字输入。", "bad_text", 409)
             prompt_context = prompt_port["text"].strip()
-            acg_src = prompt_port.get("acgLayout") or (ctx.order_resolution or {}).get("acgLayout") or {}
-            acg_patches = acg_src.get("seatRubricPatches") or {}
+            if rejudge or spec.get("applyAcgPatches", True):
+                acg_src = prompt_port.get("acgLayout") or (ctx.order_resolution or {}).get("acgLayout") or {}
+                acg_patches = acg_src.get("seatRubricPatches") or {}
 
         seats_out = []
         ref_thumbs_cache = None
@@ -2241,8 +2245,10 @@ class Providers(Registry):
             labels = outbound.rich_inline_labels([r for _, r in seat_refs], aliases=aliases, include_variant=False)
 
             seat_rubric = s_spec.get("rubric") or spec.get("rubric", "从身份一致、构图与氛围综合打分。")
-            seat_key = "seat1" if rejudge else f"seat{seat_idx}"
-            s_patch = acg_patches.get(seat_key, "")
+            s_patch = (
+                (acg_patches.get("rejudge") or acg_patches.get("seat1", ""))
+                if rejudge else acg_patches.get(f"seat{seat_idx}", "")
+            )
             if s_patch and s_patch not in seat_rubric:
                 seat_rubric = f"{seat_rubric}\n{s_patch}"
             prompt_lines = [
