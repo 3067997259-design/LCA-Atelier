@@ -633,6 +633,39 @@ class AcgLayoutStudioIntegrationTests(unittest.TestCase):
         self.assertIn("183cm 高挑清瘦男大学生宽平肩体态", res["shotText"])
         self.assertIn("齐肘深藏青短斗篷", res["shotText"])
 
+    def test_3_publish_plan_tolerates_legacy_release_missing_new_catalog_fields(self):
+        """Regression: /api/plan comparing against a pre-ACG release bundle must not KeyError on new node fields."""
+        app = self.app
+        # Create and publish an offline scene-local flow, then strip new catalog keys from the stored V1 bundle
+        flow = app.db.new(dict(name="跨版本发布兼容流", template="scene-local"))
+        for n in flow["graph"]["nodes"]:
+            if n["id"] == "retrieve":
+                n["data"]["characterSlots"] = "adaptive"
+        doc = app.db.save(dict(flow=flow["id"], rev=flow["rev"], name=flow["name"], graph=flow["graph"]))
+        p1 = app.plan(dict(flow=doc["id"], rev=doc["rev"]))
+        app.publish(dict(flow=doc["id"], rev=doc["rev"], epoch=p1["epoch"], approval=p1["approval"]))
+
+        # Simulate a legacy release bundle recorded before cameraPreset/topologyGuard/projectAssetPrompt existed
+        orig_route = app.db.route
+        route_info, old_rel = orig_route()
+        legacy_rel = deepcopy(old_rel)
+        for n in legacy_rel["bundle"]["graph"]["nodes"]:
+            if n["id"] == "compose":
+                for k in ("cameraPreset", "topologyGuard", "projectVisualSpec", "projectAssetPrompt", "cameraOverride"):
+                    n["data"].pop(k, None)
+
+        g2 = deepcopy(doc["graph"])
+        for n in g2["nodes"]:
+            if n["id"] == "compose":
+                n["data"].update(cameraPreset="auto", topologyGuard="auto", projectVisualSpec=True, projectAssetPrompt=True)
+        doc2 = app.db.save(dict(flow=doc["id"], rev=doc["rev"], name=doc["name"], graph=g2))
+
+        with patch.object(app.db, "route", return_value=(route_info, legacy_rel)):
+            plan2 = app.plan(dict(flow=doc2["id"], rev=doc2["rev"]))
+        changed_keys = {p["key"] for p in plan2["parameters"] if p["id"] == "compose"}
+        self.assertIn("cameraPreset", changed_keys)
+        self.assertIn("projectAssetPrompt", changed_keys)
+
 
 if __name__ == "__main__":
     unittest.main()

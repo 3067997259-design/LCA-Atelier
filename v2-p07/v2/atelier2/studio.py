@@ -601,9 +601,12 @@ class Studio:
             spec = TYPES[node["type"]]
             for field in spec["fields"]:
                 key = field["key"]
-                if was["data"][key] != node["data"][key]:
+                default_val = field.get("default")
+                before_val = was["data"].get(key, default_val)
+                after_val = node["data"].get(key, default_val)
+                if before_val != after_val:
                     parameters.append(dict(id=node["id"], type=node["type"], key=key,
-                                           before=was["data"][key], after=node["data"][key]))
+                                           before=before_val, after=after_val))
         payload.update(approval=self.db.sign("approval", payload), change=graph.difference(before, doc["graph"]),
                        parameters=parameters, assets=list(bundle["lock"]["assets"].values()), network=False)
         return payload, doc, bundle
