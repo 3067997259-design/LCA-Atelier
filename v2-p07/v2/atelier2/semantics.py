@@ -689,7 +689,9 @@ class SemanticLibrary:
         })
         return {"material": mat, "binding": binding}
 
-    def solidify_character_debut(self, params: dict) -> dict:
+    def solidify_character_debut(
+        self, params: dict, *, candidate_id: str | None = None, candidate_sha256: str | None = None,
+    ) -> dict:
         """Solidify an author-adopted debut portrait as a world-scoped `world_adopted` character reference card.
 
         Locks the newly emerged resident's unique face, build, posture, and attire into `SemanticLibrary`
@@ -736,6 +738,13 @@ class SemanticLibrary:
 
         public_desc = (params.get("publicDesc") or anchor_desc).strip()[:512]
 
+        # Public Studio calls supply an adopted run. Including the full intent
+        # distinguishes an exact replay from a different decision about the same run.
+        binding_id = None
+        if candidate_id is not None:
+            check(params.get("run") and candidate_sha256, "首图定妆缺少原运行。", "candidate_mismatch", 409)
+            binding_id = "debut_" + digest([candidate_id, candidate_sha256, params])[:40]
+
         # Resolve or create the world-scoped semantic character entity
         with self.db.tx(False) as tx:
             existing = None
@@ -749,6 +758,28 @@ class SemanticLibrary:
                     ):
                         existing = ent
                         break
+            if binding_id:
+                previous = get_binding(self.db, tx, binding_id, optional=True)
+                related = [
+                    b for b in list_bindings(self.db, tx, entity_id=existing["id"])
+                    if b.get("sourceRun") == params["run"] and b.get("conditions", {}).get("branchId", "") == branch_id
+                ] if existing else []
+                if previous or related:
+                    check(
+                        previous and existing and existing["enabled"] and len(related) == 1
+                        and related[0]["id"] == binding_id and previous["rev"] == 1
+                        and previous["entity_rev"] == existing["rev"]
+                        and previous.get("source") == "debut_solidified" and previous["status"] == status
+                        and previous["purpose"] == purpose and previous["variant"] == variant,
+                        "该运行已有不同、已编辑或已停用的定妆记录，请在画室核对。",
+                        "candidate_mismatch", 409,
+                    )
+                    mat = material(self.db, tx, previous["material_id"], previous["material_version"])
+                    check(mat["image"]["sha256"] == previous["materialSha256"]
+                          and mat["image"].get("original") == candidate_sha256,
+                          "定妆参考与原绑定不符。", "candidate_mismatch", 409)
+                    self.providers.check_material(mat)
+                    return {"entity": existing, "material": mat, "binding": previous, "scopeMode": "world_adopted"}
 
         merged_mappings = list(existing.get("externalMappings", [])) if existing else []
         if not any(m["externalId"] == external_id and m["branchId"] == branch_id for m in merged_mappings):
@@ -830,6 +861,7 @@ class SemanticLibrary:
                 mat = material(self.db, tx, mat_id, mat_ver)
 
         binding = self.save_binding({
+            **({"id": binding_id} if binding_id else {}),
             "entity_id": entity["id"],
             "entity_rev": entity["rev"],
             "material_id": mat["id"],

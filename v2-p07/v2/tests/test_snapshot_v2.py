@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -19,7 +20,7 @@ from atelier2.identity import Identity
 from atelier2.journal import Journal
 from atelier2.providers import Providers
 from atelier2.scenelab_compile import compile_scene
-from atelier2.scenelab_exchange import import_project, import_snapshot_v2
+from atelier2.scenelab_exchange import import_project, import_snapshot_v2, prompt_appearance
 from atelier2.scenelab_model import validate as validate_scene_doc
 from atelier2.semantics import SemanticLibrary, build_release_scope, resolve_scene
 from atelier2.studio import Studio
@@ -106,6 +107,26 @@ def _hanaikada_qingxi_v2():
 
 
 class TestSnapshotV2Import(unittest.TestCase):
+    def test_explicit_visibility_and_forbidden_items_are_never_silently_discarded(self):
+        src = _hanaikada_qingxi_v2()
+        src["shot"]["must_not_show"] = [f"禁止标记{i:02d}" for i in range(32)]
+        compiled = compile_scene(import_snapshot_v2(src))
+        self.assertTrue(compiled["ready"])
+        for stage in ("director", "draw", "judge"):
+            self.assertIn("禁止标记31", compiled[stage])
+        for case in ("too_many", "contradictory", "unknown", "malformed"):
+            changed = deepcopy(src)
+            with self.subTest(case=case), self.assertRaises(Fault):
+                if case == "too_many":
+                    changed["shot"]["must_not_show"].append("禁止标记32")
+                elif case == "contradictory":
+                    changed["shot"]["must_not_show"] = ["paper-bag"]
+                elif case == "unknown":
+                    changed["shot"]["must_show"].append("not_declared")
+                else:
+                    changed["shot"]["must_not_show"] = "逐字符拆开就错了"
+                import_snapshot_v2(changed)
+
     def test_imports_hanaikada_first_person_and_hides_observer(self):
         doc = import_project(_hanaikada_qingxi_v2())
         self.assertEqual(doc["distribution"], "local_only")
@@ -164,6 +185,25 @@ class TestSnapshotV2Import(unittest.TestCase):
             import_snapshot_v2(bad_view)
         self.assertEqual(ctx2.exception.code, "snapshot_view")
 
+    def test_only_complete_actor_fields_can_replace_the_summary_in_prompts(self):
+        actor = {
+            "name": "甲", "source": "V2:fixture",
+            "appearance": "独立标记；骨相：窄、平；发型：短；体态：直；衣着：外/中/下；明度：亮",
+        }
+        rules = [
+            "甲骨相与五官：窄；平；细节：无", "甲功能发型：短（bob）",
+            "甲体格与体态（165cm / 姿态原语A1）：直；重心：正；手部动作：放松",
+            "甲衣着廓形与明度块：外层：外；内层：中",
+            "甲衣着廓形与明度块：下装鞋履：下；明度对比：亮",
+        ]
+        self.assertEqual(prompt_appearance(actor, rules), "独立标记")
+        for i, original, replacement in [
+            (0, "窄", "不窄"), (1, "短", "不短"), (2, "直", "不直"), (3, "：中", "：中灰"), (4, "亮", "暗亮"),
+        ]:
+            changed = list(rules)
+            changed[i] = changed[i].replace(original, replacement)
+            self.assertEqual(prompt_appearance(actor, changed), actor["appearance"])
+
     def test_visual_identity_anchor_compiles_into_director_draw_judge_and_grounded_cosplay(self):
         src = _hanaikada_qingxi_v2()
         src["view"] = {"mode": "third_person", "intent": "event"}
@@ -215,6 +255,7 @@ class TestSnapshotV2Import(unittest.TestCase):
         # Director, draw, AND judge all receive bone/posture/attire/grounded-cosplay hard rules
         for node in ("director", "draw", "judge"):
             text = compiled[node]
+            self.assertEqual(text.count("灵巧窄下颌与略尖下巴"), 1)
             self.assertIn("灵巧窄下颌", text)
             self.assertIn("手缝明线深炭蓝斜纹布披风", text)
             self.assertIn("现代大学动漫社周末漫展外拍试妆", text)
@@ -234,6 +275,55 @@ class TestSnapshotV2Import(unittest.TestCase):
         self.assertFalse(any("灵巧窄下颌" in rule for rule in required_text))
         for missing_category in ("体格重心", "衣着与明度", "现代日常番自洽语境"):
             self.assertTrue(any(missing_category in rule for rule in required_text), missing_category)
+
+        # The engine exports separate face/hair clauses, a height in the pose
+        # heading, and potentially several clauses under the same attire heading.
+        name = src["entities"][-1]["name"]
+        explicit = [
+            f"{name}骨相与五官：灵巧窄下颌与略尖下巴",
+            f"{name}功能发型：银白假发两侧编实用小辫防海风吹散",
+            f"{name}体格与体态（156cm / 姿态原语D1）：娇小轻快体型",
+            f"{name}衣着廓形与明度块：外层：手缝明线深炭蓝斜纹布披风与布质大三角帽",
+            f"{name}衣着廓形与明度块：内层：高明度米白衬衣领叠浅灰马甲",
+            f"{name}现代日常番自洽语境：现代大学动漫社周末漫展外拍试妆",
+        ]
+        src["shot"]["must_constraints"] = explicit
+        imported = import_snapshot_v2(src)["shots"][0]["must"]
+        self.assertEqual([rule for rule in imported if rule.startswith(name)], explicit)
+
+        # One manual override must not drop adjacent features. A similarly
+        # named person's rules aren't substitutes for this person's rules.
+        for own, kept, removed in (
+            (f"{name}骨相与五官：指定下颌", "银白假发两侧", "灵巧窄下颌"),
+            (f"{name}功能发型：指定短发", "灵巧窄下颌", "银白假发两侧"),
+        ):
+            src["shot"]["must_constraints"] = [own, f"{name}乙体格与体态：另一个人"]
+            merged = "；".join(import_snapshot_v2(src)["shots"][0]["must"])
+            self.assertIn(own, merged)
+            self.assertIn(kept, merged)
+            self.assertNotIn(removed, merged)
+            self.assertIn(f"{name}体格重心", merged)
+
+        full = deepcopy(src)
+        full["shot"]["must_constraints"] = []
+        full["entities"][-1]["visualTraits"] = ["保留单独的绣线提示"]
+        overlap = deepcopy(full)
+        overlap["entities"][-1]["visualIdentityAnchor"]["antiClicheForbid"] = ["猫"]
+        prefix = f"{name}禁套俗套或越界特征："
+        overlap["shot"]["must_not_show"] = [prefix + "黑猫"]
+        forbidden = import_snapshot_v2(overlap)["shots"][0]["forbid"]
+        self.assertIn(prefix + "黑猫", forbidden)
+        self.assertIn(prefix + "猫", forbidden)
+        full["entities"][-1]["visualIdentityAnchor"]["antiClicheForbid"] = [
+            "禁止甲" * 52, "禁止乙" * 52, "禁止丙" * 52,
+        ]
+        compiled = compile_scene(import_snapshot_v2(full))
+        for stage in ("director", "draw", "judge"):
+            self.assertIn("保留单独的绣线提示", compiled[stage])
+            self.assertIn("禁止丙" * 52, compiled[stage])
+        full["shot"]["must_not_show"] = [f"禁止标记{i:02d}" for i in range(32)]
+        with self.assertRaises(Fault):
+            import_snapshot_v2(full)
 
     def test_solidify_character_debut_binds_world_adopted_reference_for_next_scenes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -642,7 +732,7 @@ class TestSnapshotV2Import(unittest.TestCase):
                 self.assertEqual(bad_scope.exception.code, "scene_scope")
 
                 # 4. User-confirmed adoption succeeds and NEXT scene order resolves that debut portrait!
-                adopted = app.adopt_debut({
+                adoption = {
                     "world_id": "coastal-live",
                     "branch_id": "main",
                     "external_id": "debut_baker_1",
@@ -651,9 +741,29 @@ class TestSnapshotV2Import(unittest.TestCase):
                     "candidate_sha256": delivered_sha,
                     "adopted": True,
                     "visualIdentityAnchor": probe_snap["entities"][-1]["visualIdentityAnchor"],
-                }, run_id=job["id"])
+                }
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    first, duplicate = [pool.submit(app.adopt_debut, adoption, run_id=job["id"]) for _ in range(2)]
+                    adopted = first.result()
+                    self.assertEqual(duplicate.result(), adopted)
                 self.assertTrue(adopted["ok"])
                 self.assertEqual(adopted["scopeMode"], "world_adopted")
+                self.assertEqual(app.adopt_debut(adoption, run_id=job["id"]), adopted)
+                for change in ({"candidate_id": "cand_other"}, {"name": "另一名居民"}, {"notes": "不同的定妆意图"}):
+                    with self.subTest(change=list(change)), self.assertRaises(Fault) as rejected:
+                        app.adopt_debut({**adoption, **change}, run_id=job["id"])
+                    self.assertEqual(rejected.exception.code, "candidate_mismatch")
+                app.close()
+                app = Studio(root, ident.stamp)
+                self.assertEqual(app.adopt_debut(adoption, run_id=job["id"]), adopted)
+                with app.db.tx(False) as tx:
+                    for table, column, value in (
+                        ("semantic_entities", "id", adopted["entityId"]),
+                        ("materials", "id", adopted["materialId"]),
+                        ("asset_bindings", "entity_id", adopted["entityId"]),
+                    ):
+                        count = tx.execute(f"SELECT count(*) FROM {table} WHERE {column}=?", (value,)).fetchone()[0]
+                        self.assertEqual(count, 1, table)
 
                 next_snap = deepcopy(probe_snap)
                 next_snap["snapshot_id"] = "snap_reunion_002"
@@ -682,6 +792,11 @@ class TestSnapshotV2Import(unittest.TestCase):
                     ),
                     f"Next scene must automatically resolve adopted debut card, got refs={refs2}",
                 )
+                disabled = app.semantic.save_binding({"id": adopted["bindingId"], "rev": 1, "status": "disabled"})
+                with self.assertRaises(Fault) as revoked:
+                    app.adopt_debut(adoption, run_id=job["id"])
+                self.assertEqual(revoked.exception.code, "candidate_mismatch")
+                self.assertEqual(app.semantic.binding_history(adopted["bindingId"])["versions"][0], disabled)
             finally:
                 app.close()
 

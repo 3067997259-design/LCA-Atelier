@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from .common import digest
+from .scenelab_exchange import prompt_appearance
 from .scenelab_geometry import DEFAULT_HEIGHT, DEFAULT_WIDTH, project
 from .scenelab_model import (KNOWN, NODES, by_id, effective_height, effective_place,
                              has_previous, preview_shot, rail_top, select_shot, validate)
@@ -110,8 +111,11 @@ def compile_scene(doc, shot=None, variant="C", *, width=DEFAULT_WIDTH, height=DE
         rev = p.get("revision", 1)
         selection.append(_slot(p, "person", rev, outfit=a.get("outfit"), outfit_id=a.get("outfitId")))
         status = p.get("status", "confirmed")
-        if p.get("appearance") and status in KNOWN:
-            text = f"{name}，{p['appearance']}"
+        appearance = p.get("appearance")
+        if appearance and status == "confirmed" and list(names.values()).count(name) == 1:
+            appearance = prompt_appearance(p, must)
+        if appearance and status in KNOWN:
+            text = f"{name}，{appearance}"
             (known if status == "confirmed" else illustrative).append(text)
         else:
             known.append(f"{name}入镜")

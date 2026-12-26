@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import http.client
+import os
 import re
 import secrets
 from pathlib import Path
@@ -44,6 +45,11 @@ def _read(conn, *, limit=4_194_304, image=False):
 
 def visit(home, path=None, payload=None, *, timeout=100):
     info = descriptor(home)
+    if path == "/api/stop":
+        # The host's managed instance may have been replaced since it queued shutdown.
+        managed = os.environ.get("ATELIER_V2_STOP_INSTANCE")
+        check(managed is None or managed == info["instance"],
+              "画室实例已变更，未停止当前实例。", "instance_changed", 409)
     token = owner_token(home)
     conn = http.client.HTTPConnection("127.0.0.1", info["port"], timeout=2)
     try:

@@ -48,6 +48,7 @@ class Studio:
         self.queue = ThreadPoolExecutor(max_workers=2, thread_name_prefix="AtelierJob")
         self.external = ThreadPoolExecutor(max_workers=2, thread_name_prefix="AtelierProvider")
         self.publishing = threading.Lock()
+        self._adopting_debut = threading.Lock()
         self.stopping = threading.Event()
         try:
             self.providers = self.archive.providers = Providers(home, self.db, self.archive, self.stopping)
@@ -305,7 +306,13 @@ class Studio:
         for opt_k in ("visualIdentityAnchor", "publicDesc", "aliases", "tags"):
             if opt_k in body and body[opt_k] is not None:
                 solidify_params[opt_k] = body[opt_k]
-        res = self.semantic.solidify_character_debut(solidify_params)
+        # Public retries carry the same run, candidate and full adoption intent.
+        # Serialize first writes and bind the intent to a durable binding ID.
+        with self._adopting_debut:
+            check(not self.stopping.is_set(), "服务正在退出", "stopping", 503)
+            res = self.semantic.solidify_character_debut(
+                solidify_params, candidate_id=body["candidate_id"], candidate_sha256=delivered_sha,
+            )
         return {
             "ok": True,
             "run": target_run_id,

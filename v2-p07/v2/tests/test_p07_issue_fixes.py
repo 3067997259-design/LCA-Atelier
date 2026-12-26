@@ -2,17 +2,30 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import sys
 import unittest
+from unittest import mock
 
 V2 = Path(__file__).resolve().parents[1]
 if str(V2) not in sys.path:
     sys.path.insert(0, str(V2))
 
-from atelier2 import common, experiments, graph  # noqa: E402
+from atelier2 import common, control, experiments, graph  # noqa: E402
 
 
 class TestP07IssueFixes(unittest.TestCase):
+    def test_stop_rechecks_the_managed_instance_before_any_connection(self):
+        with (
+            mock.patch.dict(os.environ, {"ATELIER_V2_STOP_INSTANCE": "a" * 32}),
+            mock.patch.object(control, "descriptor", return_value={"instance": "b" * 32, "pid": 12345}),
+            mock.patch.object(control, "owner_token", side_effect=AssertionError("offline only")) as before_connection,
+            self.assertRaises(common.Fault) as error,
+        ):
+            control.visit(Path("offline"), "/api/stop", {})
+        self.assertEqual(error.exception.code, "instance_changed")
+        before_connection.assert_not_called()
+
     def test_issue_10_p07_tie_and_all_reject_bind_matching_candidate_and_critique(self):
         ballots = {
             "aliases": ["A", "B"],

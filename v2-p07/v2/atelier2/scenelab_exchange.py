@@ -221,7 +221,78 @@ def import_snapshot(src):
     return doc
 
 
-def _format_visual_identity_anchor(name, anchor, path):
+def _identity_rule_coverage(name, explicit_must):
+    """Recognize both Entelecheia and SceneLab headings for this actor only."""
+    covered = set()
+    for line in explicit_must:
+        if not line.startswith(name):
+            continue
+        heading, _, body = line[len(name):].partition("：")
+        # One exporter adds height and pose in parentheses, the other only pose.
+        category = heading.partition("（")[0]
+        if category in ("骨相五官", "骨相与五官"):
+            covered.add("face")
+            if "；发型：" in body:
+                covered.add("hair")
+        elif category == "功能发型":
+            covered.add("hair")
+        elif category in ("体格重心", "体格与体态"):
+            covered.add("pose")
+        elif category in ("衣着与明度", "衣着廓形与明度块"):
+            covered.add("attire")
+        elif category in ("现代日常番自洽语境", "现代沿海大学城日常番写实语境"):
+            covered.add(category)
+    return covered
+
+
+def prompt_appearance(actor, must):
+    """Keep the full V2 record for layout. Omit a generated summary from prose
+    only when each literal value is in this actor's matching required clauses."""
+    appearance = actor.get("appearance", "")
+    if not str(actor.get("source", "")).startswith("V2:"):
+        return appearance
+    prefix, marker, summary = appearance.rpartition("骨相：")
+    if not marker or (prefix and not prefix.endswith("；")):
+        return appearance
+    try:
+        face, remainder = summary.split("；发型：")
+        jaw, brow = face.split("、")
+        hair, remainder = remainder.split("；体态：")
+        build, remainder = remainder.split("；衣着：")
+        attire, lum = remainder.split("；明度：")
+        outer, mid, lower = attire.split("/")
+    except ValueError:
+        return appearance
+    if not all((jaw, brow, hair, build, outer, mid, lower, lum)):
+        return appearance
+
+    # Match complete fields of the two known formats, never a substring of
+    # another term or a negation. Unrecognized wording keeps the summary.
+    name = actor["name"]
+    face_ok = hair_ok = pose_ok = attire_ok = False
+    layers = set()
+    for line in must:
+        covered = _identity_rule_coverage(name, (line,))
+        _, _, body = line[len(name):].partition("：")
+        if "face" in covered and body.startswith(f"{jaw}；{brow}；"):
+            face_ok = True
+        if "hair" in covered and (body.endswith(f"；发型：{hair}") or body == hair
+                                  or (body.startswith(hair + "（") and body.endswith("）"))):
+            hair_ok = True
+        if "pose" in covered and body.startswith(build + "；"):
+            pose_ok = True
+        if "attire" in covered:
+            layers.update(body.split("；"))
+            if ((body.startswith(f"外层{outer}，内搭{mid}，下装{lower}；") and body.endswith(f"；明度：{lum}"))
+                    or (body.startswith(f"外层{outer}，内层{mid}，下装鞋履{lower}；")
+                        and body.endswith(f"；明度对比：{lum}"))):
+                attire_ok = True
+    if {f"外层：{outer}", f"内层：{mid}", f"下装鞋履：{lower}", f"明度对比：{lum}"} <= layers:
+        attire_ok = True
+    return prefix.removesuffix("；") if face_ok and hair_ok and pose_ok and attire_ok else appearance
+
+
+def _format_visual_identity_anchor(name, anchor, path, explicit_must=(), explicit_forbid=()):
     """Validate and translate an Entelecheia `VisualIdentityAnchor` into geometric appearance + must/forbid rules."""
     check(type(anchor) is dict, f"{path} 须为对象。", "snapshot_anchor")
     keys(
@@ -288,17 +359,42 @@ def _format_visual_identity_anchor(name, anchor, path):
             clean_item = text_value(item, 160, f"{path}/antiClicheForbid/{fi}").strip()
             if clean_item and clean_item not in raw_anti:
                 raw_anti.append(clean_item)
-    anti_forbid = [f"{name}禁套俗套或越界特征：{'、'.join(raw_anti)}"[:320]] if raw_anti else []
+    prefix = f"{name}禁套俗套或越界特征："
+    explicit_anti = [line[len(prefix):] for line in explicit_forbid if line.startswith(prefix)]
+    compact_anti = "、".join(raw_anti)
+    all_supplied = compact_anti in explicit_anti or (
+        compact_anti + "（禁磨平为大众鹅蛋脸或通用白衬衫百褶裙模板）" in explicit_anti
+    )
+    supplied_items = {part for line in explicit_anti for part in line.split("；")}
+    anti_forbid = []
+    for item in raw_anti:
+        if all_supplied or item in supplied_items:
+            continue
+        if anti_forbid and len(anti_forbid[-1]) + len(item) + 1 <= 320:
+            anti_forbid[-1] += "、" + item
+        else:
+            anti_forbid.append(prefix + item)
 
     pose_suffix = f"（姿态原语{pose_code}）" if pose_code else ""
     marks_text = f"；生活旧化：{'、'.join(marks)}" if marks else ""
-    must_rules = [
-        f"{name}骨相五官：{jaw}；{brow}；细节：{mark}；发型：{hair}"[:320],
-        f"{name}体格重心{pose_suffix}：{build}；{weight}；手部：{hand}"[:320],
-        f"{name}衣着与明度：外层{outer}，内搭{mid}，下装{lower}{marks_text}；明度：{lum}"[:320],
-        (f"{name}现代日常番自洽语境：{costume_note}" if costume_note
-         else f"{name}现代沿海大学城日常番写实语境（无超自然光效与跨题材奇幻背景）")[:320],
-    ]
+    # Keep every explicit line, including split attire. Fill only uncovered
+    # features. The old local face rule also contained hair, unlike the engine.
+    covered = _identity_rule_coverage(name, explicit_must)
+    must_rules = []
+    if "face" not in covered:
+        hair_part = f"；发型：{hair}" if "hair" not in covered else ""
+        must_rules.append(f"{name}骨相五官：{jaw}；{brow}；细节：{mark}{hair_part}"[:320])
+    elif "hair" not in covered:
+        must_rules.append(f"{name}功能发型：{hair}"[:320])
+    if "pose" not in covered:
+        must_rules.append(f"{name}体格重心{pose_suffix}：{build}；{weight}；手部：{hand}"[:320])
+    if "attire" not in covered:
+        must_rules.append(f"{name}衣着与明度：外层{outer}，内搭{mid}，下装{lower}{marks_text}；明度：{lum}"[:320])
+    if costume_note:
+        if "现代日常番自洽语境" not in covered:
+            must_rules.append(f"{name}现代日常番自洽语境：{costume_note}"[:320])
+    elif "现代沿海大学城日常番写实语境" not in covered:
+        must_rules.append(f"{name}现代沿海大学城日常番写实语境（无超自然光效与跨题材奇幻背景）"[:320])
     appearance = f"骨相：{jaw}、{brow}；发型：{hair}；体态：{build}；衣着：{outer}/{mid}/{lower}；明度：{lum}"[:512]
     return dict(
         height_cm=h_cm,
@@ -420,24 +516,28 @@ def import_snapshot_v2(src):
     if type(rail_val) in (int, float) and rail_val > 0:
         place.update(kind="roof", rail=rail_val, railBase="floor")
 
+    required_ids = [
+        _ext_id(item, f"/shot/must_show/{i}")
+        for i, item in enumerate(sequence(shot["must_show"], 64, "/shot/must_show"))
+    ]
+    forbidden = [
+        text_value(item, 320, f"/shot/must_not_show/{i}").strip()
+        for i, item in enumerate(sequence(shot["must_not_show"], 32, "/shot/must_not_show"))
+    ]
     must_show = []
     priority_phenomena_ids = set()
-    for mi, eid in enumerate(shot["must_show"]):
+    for mi, eid in enumerate(required_ids):
         if eid == observer:
             continue
         ent = by_eid.get(eid)
-        if not ent:
-            continue
+        check(ent and ent.get("visible", True) and eid not in forbidden,
+              "必画对象须已声明、可见且未被同时禁画。", "must_hidden", path=f"/shot/must_show/{mi}")
         if ent["role"] == "phenomenon":
-            check(
-                bool(ent.get("visible", True)) and eid not in shot["must_not_show"],
-                "必画现象不可设为隐藏或同时禁画。",
-                "must_hidden",
-                path=f"/shot/must_show/{mi}",
-            )
             priority_phenomena_ids.add(eid)
             continue
-        must_show.append(eid)
+        if eid not in must_show:
+            check(len(must_show) < 32, "明确必画对象超过 32 个。", "must_capacity", path=f"/shot/must_show/{mi}")
+            must_show.append(eid)
 
     must = []
     seen_must = set()
@@ -458,7 +558,7 @@ def import_snapshot_v2(src):
         must.append(clean)
 
     # Explicit must_show phenomena take top priority so 32-item anchor rules never crowd them out.
-    for mi, eid in enumerate(shot["must_show"]):
+    for mi, eid in enumerate(required_ids):
         if eid in priority_phenomena_ids:
             ent = by_eid[eid]
             label = ent.get("name", ent["archetype"])
@@ -476,13 +576,15 @@ def import_snapshot_v2(src):
     seen_forbid = set()
 
     def _add_forbid(line):
-        clean = str(line).strip()[:320]
-        if clean and clean not in seen_forbid and len(forbid) < 32:
+        clean = str(line).strip()
+        if clean and clean not in seen_forbid:
+            check(len(clean) <= 320 and len(forbid) < 32,
+                  "禁画约束超过 32 条或单条超过 320 字，不能截断。", "forbid_capacity", path="/shot/must_not_show")
             seen_forbid.add(clean)
             forbid.append(clean)
 
-    for item in shot["must_not_show"]:
-        _add_forbid(text_value(item, 320, "/shot/must_not_show"))
+    for item in forbidden:
+        _add_forbid(item)
     explicit_must = []
     for mi, item in enumerate(sequence(shot.get("must_constraints", []), 32, "/shot/must_constraints")):
         path = f"/shot/must_constraints/{mi}"
@@ -529,27 +631,16 @@ def import_snapshot_v2(src):
                 rec["reach"] = e["reachCm"]
             if e.get("visualIdentityAnchor"):
                 anchor_compiled = _format_visual_identity_anchor(
-                    rec["name"], e["visualIdentityAnchor"], f"/entities/{eid}/visualIdentityAnchor"
+                    rec["name"], e["visualIdentityAnchor"], f"/entities/{eid}/visualIdentityAnchor", explicit_must, forbidden
                 )
                 if "height" not in rec:
                     rec.update(height=anchor_compiled["height_cm"], measurement="自然直立，不含鞋底")
-                combined_app = (
-                    f"{appearance}；{anchor_compiled['appearance']}" if appearance else anchor_compiled["appearance"]
-                )[:512]
-                rec["appearance"] = combined_app
+                rec["appearance"] = "；".join(filter(None, [appearance, anchor_compiled["appearance"]]))[:512]
                 if vis:
                     for rule in anchor_compiled["must"]:
-                        heading = rule.partition("：")[0]
-                        category = heading.partition("（姿态原语")[0]
-                        if not any(
-                            m.partition("：")[0].partition("（姿态原语")[0] == category
-                            for m in explicit_must
-                        ):
-                            _add_must(rule)
-                    already_in_forbid = any(fb.startswith(f"{rec['name']}禁") for fb in forbid)
-                    if not already_in_forbid:
-                        for item in anchor_compiled["forbid"]:
-                            _add_forbid(item)
+                        _add_must(rule)
+                    for item in anchor_compiled["forbid"]:
+                        _add_forbid(item)
             elif appearance:
                 rec["appearance"] = appearance
             people.append(rec)
@@ -653,9 +744,9 @@ def import_snapshot_v2(src):
         cast=cast,
         props=props,
         facts=facts,
-        mustShow=must_show[:32],
-        must=must[:32],
-        forbid=forbid[:32],
+        mustShow=must_show,
+        must=must,
+        forbid=forbid,
         occlude=deepcopy(shot.get("may_occlude", []))[:32],
         suggestions=suggestions[:32],
         performance=deepcopy(shot["performance"])[:32],
