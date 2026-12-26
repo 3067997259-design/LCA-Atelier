@@ -483,9 +483,12 @@ def import_snapshot_v2(src):
 
     for item in shot["must_not_show"]:
         _add_forbid(text_value(item, 320, "/shot/must_not_show"))
+    explicit_must = []
     for mi, item in enumerate(sequence(shot.get("must_constraints", []), 32, "/shot/must_constraints")):
         path = f"/shot/must_constraints/{mi}"
-        _add_must(text_value(item, 320, path), path=path)
+        line = text_value(item, 320, path)
+        _add_must(line, path=path)
+        explicit_must.append(line.strip())
     suggestions = deepcopy(shot["artistic_freedom"])
     if place_entry.get("visualTraits"):
         suggestions.append(f"地点外观：{'；'.join(place_entry['visualTraits'])}"[:320])
@@ -535,12 +538,13 @@ def import_snapshot_v2(src):
                 )[:512]
                 rec["appearance"] = combined_app
                 if vis:
-                    already_in_must = any(
-                        m.startswith((f"{rec['name']}骨相", f"{rec['name']}体格", f"{rec['name']}衣着"))
-                        for m in must
-                    )
-                    if not already_in_must:
-                        for rule in anchor_compiled["must"]:
+                    for rule in anchor_compiled["must"]:
+                        heading = rule.partition("：")[0]
+                        category = heading.partition("（姿态原语")[0]
+                        if not any(
+                            m.partition("：")[0].partition("（姿态原语")[0] == category
+                            for m in explicit_must
+                        ):
                             _add_must(rule)
                     already_in_forbid = any(fb.startswith(f"{rec['name']}禁") for fb in forbid)
                     if not already_in_forbid:
