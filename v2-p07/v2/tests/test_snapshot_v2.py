@@ -20,8 +20,15 @@ from atelier2.identity import Identity
 from atelier2.journal import Journal
 from atelier2.providers import Providers
 from atelier2.scenelab_compile import compile_scene
-from atelier2.scenelab_exchange import import_project, import_snapshot_v2, prompt_appearance
+from atelier2.scenelab_exchange import (
+    import_project,
+    import_snapshot,
+    import_snapshot_v2,
+    prompt_appearance,
+    resolve_snapshot_v2_distribution,
+)
 from atelier2.scenelab_model import validate as validate_scene_doc
+from atelier2.scenelab_samples import SAMPLES, sample as load_sample_scene
 from atelier2.semantics import SemanticLibrary, build_release_scope, resolve_scene
 from atelier2.studio import Studio
 
@@ -322,8 +329,12 @@ class TestSnapshotV2Import(unittest.TestCase):
             self.assertIn("保留单独的绣线提示", compiled[stage])
             self.assertIn("禁止丙" * 52, compiled[stage])
         full["shot"]["must_not_show"] = [f"禁止标记{i:02d}" for i in range(32)]
-        with self.assertRaises(Fault):
+        capped_doc = import_snapshot_v2(full)
+        self.assertEqual(capped_doc["shots"][0]["forbid"], [f"禁止标记{i:02d}" for i in range(32)])
+        full["shot"]["must_not_show"].append("禁止标记32")
+        with self.assertRaises(Fault) as over_hard:
             import_snapshot_v2(full)
+        self.assertEqual(over_hard.exception.code, "forbid_capacity")
 
     def test_solidify_character_debut_binds_world_adopted_reference_for_next_scenes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -872,6 +883,368 @@ class TestSnapshotV2Import(unittest.TestCase):
             ):
                 rc_bad = mod.main(["--adopt-debut", fake_run_id, "--json"])
             self.assertEqual(rc_bad, 2)
+
+    def test_four_anchored_characters_soft_forbid_folding_preserves_all_hard_forbids(self):
+        src = _hanaikada_qingxi_v2()
+        src["view"] = {"mode": "third_person", "intent": "event"}
+        src["entities"] = [e for e in src["entities"] if e["id"] != "qingxi"]
+        hard_rules = [f"物理与交接硬禁画_{i:02d}_不得违背" for i in range(22)]
+        four_cast = [
+            ("resident_tide", "海堤潮位观测员", 174, "宽方下颌与分明折角", "航海奇幻披风"),
+            ("resident_baker", "夜班烘焙学徒", 154, "饱满方圆下颌", "发光魔法擀面杖"),
+            ("resident_coser", "动漫社外拍女大学生", 156, "灵巧窄下颌与略尖下巴", "真实浮空魔法阵"),
+            ("resident_binder", "旧书店修书学徒", 168, "清癯颧骨与收紧下颌线", "中世纪炼金卷轴特效"),
+        ]
+        for cid, cname, height_cm, jaw_desc, unique_anti in four_cast:
+            # Give each character 6 long anti-cliche items so uncompressed per-actor forbid lines
+            # exceed 1 line each (total raw hard + soft > 32 lines)
+            anti_items = [
+                "超自然真魔法光效与异世界天空异象",
+                "千篇一律的大众鹅蛋脸或通用白衬衫百褶裙模板",
+                unique_anti,
+                f"{cname}禁出现与现代沿海大学城违和的赛博霓虹装甲_" + ("甲" * 70),
+                f"{cname}禁出现脱离重力的悬浮道具或发光羽翼_" + ("乙" * 70),
+                f"{cname}禁磨平个人骨相与工装旧化痕迹_" + ("丙" * 70),
+            ]
+            src["entities"].append({
+                "id": cid,
+                "role": "person",
+                "archetype": "resident",
+                "state": 1,
+                "name": cname,
+                "visible": True,
+                "visualIdentityAnchor": {
+                    "facialBoneAndFeatures": {
+                        "jawDescription": jaw_desc,
+                        "browEyeDescription": f"{cname}清晰眉眼结构",
+                        "skinAndLocalMark": f"{cname}日常工作局部印记",
+                        "hairFunctionalReason": f"{cname}防风实用束发",
+                    },
+                    "somaticAndPose": {
+                        "standingHeightCm": height_cm,
+                        "buildDescription": f"{cname}扎实日常体态",
+                        "staticWeightBias": f"{cname}自然站立重心",
+                        "handHabit": f"{cname}手部职业习惯动作",
+                        "recommendedPoseArchetype": "A1",
+                    },
+                    "layeredAttireAndValueBlock": {
+                        "outerLayer": f"{cname}外层耐磨日常外衣",
+                        "midOrBaseLayer": f"{cname}内层棉质衬衣",
+                        "footwearAndLower": f"{cname}下装长裤与步履",
+                        "luminanceDescription": f"{cname}明度对比层次分明",
+                    },
+                    "antiClicheForbid": anti_items,
+                },
+            })
+        src["shot"]["must_show"] = [c[0] for c in four_cast] + ["paper-bag", "petal_raft_slow_bend"]
+        src["shot"]["must_not_show"] = list(hard_rules)
+
+        # Raw uncompressed forbids would be 22 hard + 12 soft = 34 (> 32), which crashed in 785d926.
+        doc = import_snapshot_v2(src)
+        self.assertTrue(validate_scene_doc(doc)["valid"])
+        shot = doc["shots"][0]
+        self.assertLessEqual(len(shot["forbid"]), 32)
+        self.assertTrue(all(1 <= len(line) <= 320 for line in shot["forbid"]))
+        # Every single explicit hard forbid MUST occupy the front slots with zero loss!
+        self.assertEqual(shot["forbid"][: len(hard_rules)], hard_rules)
+        compiled = compile_scene(doc)
+        self.assertTrue(compiled["ready"], compiled["issues"])
+        for stage in ("director", "draw", "judge"):
+            text = compiled[stage]
+            for hr in hard_rules:
+                self.assertIn(hr, text)
+            for _, cname, _, jaw_desc, unique_anti in four_cast:
+                self.assertEqual(text.count(jaw_desc), 1, f"{cname} bone rule must deduplicate 3->1 in {stage}")
+                self.assertIn(unique_anti, text)
+            self.assertIn("超自然真魔法光效与异世界天空异象", text)
+
+        # Also verify when upstream pre-populated per-actor soft anti-cliche lines in shot["must_not_show"] (>32 raw items)
+        pre_expanded = deepcopy(src)
+        for _, cname, _, _, unique_anti in four_cast:
+            for k in range(4):
+                pre_expanded["shot"]["must_not_show"].append(
+                    f"{cname}禁套俗套或越界特征：{unique_anti}_扩展子句{k}"
+                )
+        self.assertGreater(len(pre_expanded["shot"]["must_not_show"]), 32)
+        doc2 = import_snapshot_v2(pre_expanded)
+        self.assertLessEqual(len(doc2["shots"][0]["forbid"]), 32)
+        self.assertEqual(doc2["shots"][0]["forbid"][: len(hard_rules)], hard_rules)
+        self.assertTrue(compile_scene(doc2)["ready"])
+
+    def test_hard_forbids_exceeding_32_or_320_chars_strictly_rejected(self):
+        src = _hanaikada_qingxi_v2()
+        src["shot"]["must_not_show"] = [f"硬禁画条目_{i:02d}" for i in range(33)]
+        with self.assertRaises(Fault) as over_count:
+            import_snapshot_v2(src)
+        self.assertEqual(over_count.exception.code, "forbid_capacity")
+
+        over_len_src = _hanaikada_qingxi_v2()
+        over_len_src["shot"]["must_not_show"] = ["硬" * 321]
+        with self.assertRaises(Fault) as over_len:
+            import_snapshot_v2(over_len_src)
+        self.assertEqual(over_len.exception.code, "forbid_capacity")
+
+    def test_decoupled_distribution_policy_and_rc1_compat_public_order_gates(self):
+        import json
+        import os
+        import time
+        from unittest.mock import patch
+        from atelier2 import capabilities, common, transport
+
+        # 1. Pure unit verification of resolve_snapshot_v2_distribution & compile_scene externalAllowed
+        lossy_ext = _hanaikada_qingxi_v2()
+        lossy_ext["distribution"] = "local_only"  # Legacy RC1-ineligible field
+        lossy_ext["rc1Compat"] = "lossy_v2_only"
+        lossy_ext["distributionPolicy"] = "external_allowed"
+        self.assertEqual(resolve_snapshot_v2_distribution(lossy_ext), ("external_allowed", "lossy_v2_only"))
+        comp_ext = compile_scene(import_snapshot_v2(lossy_ext))
+        self.assertTrue(comp_ext["ready"])
+        self.assertTrue(comp_ext["externalAllowed"])
+
+        priv_local = deepcopy(lossy_ext)
+        priv_local["distribution"] = "atelier_rc1_eligible"
+        priv_local["rc1Compat"] = "eligible"
+        priv_local["distributionPolicy"] = "local_only"
+        self.assertEqual(resolve_snapshot_v2_distribution(priv_local), ("local_only", "eligible"))
+        comp_local = compile_scene(import_snapshot_v2(priv_local))
+        self.assertTrue(comp_local["ready"])
+        self.assertFalse(comp_local["externalAllowed"])
+
+        fact_priv = deepcopy(lossy_ext)
+        fact_priv["facts"] = [{
+            "id": "priv_fact_1",
+            "subject": "paper-bag",
+            "property": "hidden_note",
+            "status": "confirmed",
+            "basis": "private-diary",
+            "value": "不可外发的私人字条",
+            "use": "local_only",
+        }]
+        self.assertEqual(resolve_snapshot_v2_distribution(fact_priv), ("local_only", "lossy_v2_only"))
+        comp_fact_priv = compile_scene(import_snapshot_v2(fact_priv))
+        self.assertFalse(comp_fact_priv["externalAllowed"])
+        for stage in ("director", "draw", "judge"):
+            self.assertNotIn("不可外发的私人字条", comp_fact_priv[stage])
+
+        # 2. Public Studio order gate verification on external vs local scene_local workflows
+        sent_calls = []
+
+        def fake_submit(req, key, *, before_send, final_gate, **kw):
+            before_send()
+            with final_gate():
+                sent_calls.append(req.get("kind"))
+            if req.get("kind") in ("text", "vision_text", "judge"):
+                return {"text": json.dumps({"scores": {"A": 90}, "reasons": {"A": "ok"}, "rejectAll": False})}
+            buf = BytesIO()
+            Image.new("RGB", (96, 96), (90, 130, 170)).save(buf, format="PNG")
+            raw = buf.getvalue()
+            return {"image": Image.open(BytesIO(raw)), "format": "PNG", "raw": raw}
+
+        with tempfile.TemporaryDirectory(prefix="p07-dist-gate-") as tmp:
+            home = Path(tmp) / "studio"
+            home.mkdir()
+            common.mark_edition(home)
+            with patch.dict(os.environ, {"ATELIER_V2_HOME": str(home)}), patch.object(transport, "submit", fake_submit):
+                ident = Identity(home)
+                app = Studio(home, ident.stamp)
+                try:
+                    # A) Publish local `scene_local` workflow -> local_only snapshot IS allowed offline
+                    local_flow = app.db.new({
+                        "id": "v2_local_gate_flow",
+                        "name": "本机离线预览门禁测试",
+                        "graph": {
+                            "nodes": [
+                                graph.node("SceneInput", "in_s", 0, 0, defaultWorld="river-bend-town"),
+                                graph.node("IdentityResolve", "id_r", 180, 0),
+                                graph.node("AssetRetrieve", "ret", 360, 0, missingActor="describe", missingPlace="omit"),
+                                graph.node("AssetCompose", "cmp", 540, 0),
+                                graph.node("ScenePreview", "prev", 720, 0),
+                                graph.node("Output", "out", 900, 0),
+                            ],
+                            "edges": [
+                                graph.edge("e1", "in_s", "scene", "id_r", "scene"),
+                                graph.edge("e2", "id_r", "scene", "ret", "scene"),
+                                graph.edge("e3", "ret", "scene", "cmp", "scene"),
+                                graph.edge("e4", "ret", "refs", "cmp", "refs"),
+                                graph.edge("e5", "cmp", "text", "prev", "text"),
+                                graph.edge("e6", "cmp", "refs", "prev", "refs"),
+                                graph.edge("e7", "prev", "image", "out", "image"),
+                            ],
+                        },
+                    })
+                    scope_app = {"scopeMode": "world_adopted", "worlds": ["river-bend-town"]}
+                    p_loc = app.plan({"flow": local_flow["id"], "rev": local_flow["rev"], "scopeApproval": scope_app})
+                    app.publish({
+                        "flow": local_flow["id"], "rev": local_flow["rev"],
+                        "epoch": p_loc["epoch"], "approval": p_loc["approval"], "scopeApproval": scope_app,
+                    })
+                    caps_local = app.capabilities()
+                    self.assertEqual(caps_local["target"]["mode"], "local")
+                    code_loc, job_loc = app.render("idem_local_only_ok", {
+                        "schema": "visual-snapshot/2",
+                        "workflow": "lca-scene",
+                        "target": caps_local["target"],
+                        "snapshot": priv_local,
+                    })
+                    self.assertEqual(code_loc, 202)
+                    for _ in range(80):
+                        if app.status(job_loc["id"], public=True)["state"] == "delivered":
+                            break
+                        time.sleep(0.03)
+                    self.assertEqual(app.status(job_loc["id"], public=True)["state"], "delivered")
+                    self.assertEqual(len(sent_calls), 0)
+
+                    # B) Publish external V2 workflow -> local_only MUST be blocked (403 scene_restricted),
+                    #    while lossy_v2_only + external_allowed MUST succeed (202 -> delivered)!
+                    conn = app.providers.change({
+                        "kind": "connection",
+                        "name": "Offline Fake Gate Provider",
+                        "protocol": capabilities.GOOGLE,
+                        "base": "https://generativelanguage.googleapis.com/v1beta",
+                        "key": "fake-test-only-key",
+                        "enabled": True,
+                    })
+                    models = app.providers.sync_models({
+                        "connection": conn["id"],
+                        "models": [{"modelId": "nano-banana-3"}],
+                    })["models"]
+                    img_model = models[0]["id"]
+                    app.providers.change({
+                        "kind": "world_permission",
+                        "connection": conn["id"],
+                        "scopeType": "world",
+                        "scopeTarget": "river-bend-town",
+                        "enabled": True,
+                        "allowJudge": True,
+                    })
+                    ext_flow = app.db.new({
+                        "id": "v2_ext_gate_flow",
+                        "name": "外发门禁测试流",
+                        "graph": {
+                            "nodes": [
+                                graph.node("SceneInput", "in_s", 0, 0, defaultWorld="river-bend-town"),
+                                graph.node("IdentityResolve", "id_r", 180, 0),
+                                graph.node("AssetRetrieve", "ret", 360, 0, missingActor="describe", missingPlace="omit"),
+                                graph.node("AssetCompose", "cmp", 540, 0, requireImageForEdit=False),
+                                graph.node("Generate", "paint", 720, 0, model=img_model, refMode="port", requireRefs=False),
+                                graph.node("Output", "out", 900, 0),
+                            ],
+                            "edges": [
+                                graph.edge("e1", "in_s", "scene", "id_r", "scene"),
+                                graph.edge("e2", "id_r", "scene", "ret", "scene"),
+                                graph.edge("e3", "ret", "scene", "cmp", "scene"),
+                                graph.edge("e4", "ret", "refs", "cmp", "refs"),
+                                graph.edge("e5", "cmp", "text", "paint", "text"),
+                                graph.edge("e6", "cmp", "refs", "paint", "refs"),
+                                graph.edge("e7", "paint", "image", "out", "image"),
+                            ],
+                        },
+                    })
+                    est = app.estimate({
+                        "flow": ext_flow["id"], "rev": ext_flow["rev"],
+                        "sceneBody": {"schema": "visual-snapshot/2", "snapshot": lossy_ext},
+                    })
+                    probe_job = app.preview({
+                        "flow": ext_flow["id"], "rev": ext_flow["rev"],
+                        "sceneBody": {"schema": "visual-snapshot/2", "snapshot": lossy_ext},
+                        "approval": est["approval"], "acceptCost": "count", "acceptOutput": "variable",
+                    })
+                    for _ in range(80):
+                        if app.status(probe_job["id"])["state"] == "delivered":
+                            break
+                        time.sleep(0.03)
+                    self.assertEqual(app.status(probe_job["id"])["state"], "delivered")
+                    p_ext = app.plan({
+                        "flow": ext_flow["id"], "rev": ext_flow["rev"],
+                        "probeRun": probe_job["id"], "scopeApproval": scope_app,
+                    })
+                    app.publish({
+                        "flow": ext_flow["id"], "rev": ext_flow["rev"],
+                        "epoch": p_ext["epoch"], "approval": p_ext["approval"],
+                        "probeRun": probe_job["id"], "scopeApproval": scope_app,
+                        "grant": {
+                            "cap": 10,
+                            "parallel": 2,
+                            "hours": 1,
+                            "acceptCost": "count",
+                            "acceptOutput": "variable",
+                        },
+                    })
+                    caps_ext = app.capabilities()
+                    self.assertEqual(caps_ext["target"]["mode"], "external")
+
+                    legacy_local = _hanaikada_qingxi_v2()
+                    legacy_local["distribution"] = "local_only"
+                    calls_before_block = len(sent_calls)
+                    for blocked_case, bad_snap in (
+                        ("explicit_local_only", priv_local),
+                        ("private_fact_local_only", fact_priv),
+                        ("legacy_local_only", legacy_local),
+                    ):
+                        with self.subTest(blocked_case=blocked_case), self.assertRaises(Fault) as blocked_err:
+                            app.render(f"idem_block_{blocked_case}", {
+                                "schema": "visual-snapshot/2",
+                                "workflow": "lca-scene",
+                                "target": caps_ext["target"],
+                                "snapshot": bad_snap,
+                            })
+                        self.assertEqual(blocked_err.exception.status, 403)
+                        self.assertEqual(blocked_err.exception.code, "scene_restricted")
+                    self.assertEqual(len(sent_calls), calls_before_block, "Blocked local_only order must emit 0 external calls")
+
+                    code_ext, job_ext = app.render("idem_lossy_v2_ext_ok", {
+                        "schema": "visual-snapshot/2",
+                        "workflow": "lca-scene",
+                        "target": caps_ext["target"],
+                        "snapshot": lossy_ext,
+                    })
+                    self.assertEqual(code_ext, 202)
+                    for _ in range(80):
+                        if app.status(job_ext["id"], public=True)["state"] == "delivered":
+                            break
+                        time.sleep(0.03)
+                    self.assertEqual(app.status(job_ext["id"], public=True)["state"], "delivered")
+                    self.assertEqual(len(sent_calls), calls_before_block + 1)
+                finally:
+                    app.close()
+
+    def test_27_historical_shots_x_4_projections_regression(self):
+        """Regression across all 27 historical shots (18 SceneLab sample frames + 9 W1 snapshots) x 4 variants (A/B/C/D)."""
+        import json
+
+        v2_root = Path(__file__).resolve().parents[1]
+        historical_shots = []
+        for sample_key in SAMPLES:
+            doc = load_sample_scene(sample_key)
+            for s in doc["shots"]:
+                historical_shots.append((f"sample:{sample_key}:{s['id']}", doc, s["id"], sample_key == "blank"))
+        for snap_path in sorted((v2_root / "world-kit" / "snapshots").glob("*.json")):
+            raw = json.loads(snap_path.read_text(encoding="utf-8"))
+            doc = import_snapshot(raw)
+            for s in doc["shots"]:
+                historical_shots.append((f"w1:{snap_path.stem}:{s['id']}", doc, s["id"], False))
+
+        self.assertEqual(len(historical_shots), 27)
+        projection_count = 0
+        for label, doc, shot_id, is_blank in historical_shots:
+            by_variant = {}
+            for variant in ("A", "B", "C", "D"):
+                compiled = compile_scene(doc, shot_id, variant)
+                projection_count += 1
+                by_variant[variant] = compiled
+                self.assertNotIn("distributionPolicy", compiled, label)
+                self.assertNotIn("rc1Compat", compiled, label)
+                if is_blank:
+                    self.assertFalse(compiled["ready"], label)
+                    self.assertIn("request_empty", {i["code"] for i in compiled["issues"]})
+                else:
+                    self.assertTrue(compiled["ready"], f"{label}@{variant} failed: {compiled['issues']}")
+                if label.startswith("w1:"):
+                    self.assertFalse(compiled["externalAllowed"], label)
+            # Judge basis is invariant across A/B/C/D, and C/D share layout draw text
+            self.assertEqual(len({by_variant[v]["judge"] for v in ("A", "B", "C", "D")}), 1, label)
+            self.assertEqual(by_variant["C"]["draw"], by_variant["D"]["draw"], label)
+        self.assertEqual(projection_count, 27 * 4)
 
 
 if __name__ == "__main__":

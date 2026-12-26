@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import re
 
 from .common import check, fail, text_value
 from .scene_contract import _ext_id
@@ -12,8 +13,21 @@ from .scenelab_samples import FORMAT
 DRAFT = "visual-snapshot-draft/0"
 SNAPSHOT_V2 = "visual-snapshot/2"
 _V2_ROLES = ("place", "person", "prop", "phenomenon")
-_V2_REQUIRED = "format snapshot_id scope moment scene view request entities shot distribution"
+_V2_REQUIRED = "format snapshot_id scope moment scene view request entities shot"
 _REQUIRED = "format snapshot_id scope moment scene view request entities facts shot distribution"
+_ANTI_CLICHE_BOILERPLATES = (
+    "禁磨平为千篇一律的大众鹅蛋脸或通用白衬衫百褶裙模板",
+    "禁磨平为大众鹅蛋脸或通用白衬衫百褶裙模板",
+)
+_GLOBAL_SOFT_PREFIXES = (
+    "反套路禁画：",
+    "全员反套路禁画：",
+    "跨角色反套路禁画：",
+    "角色反套路禁画：",
+    "各角色禁套俗套或越界特征：",
+    "同场角色禁套俗套或越界特征：",
+)
+_UNSAFE_FORBID_CTRL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
 _KINDS = ("person", "place", "book_copy", "bookmark", "rail")
 _ROLES = {"person": "人物", "place": "地点", "book_copy": "藏书", "bookmark": "书签", "rail": "护栏"}
 _PROPERTIES = {
@@ -401,19 +415,242 @@ def _format_visual_identity_anchor(name, anchor, path, explicit_must=(), explici
         appearance=appearance,
         must=must_rules,
         forbid=anti_forbid,
+        raw_anti=raw_anti,
     )
+
+
+def resolve_snapshot_v2_distribution(src):
+    """Validate and decouple V2 `distributionPolicy` (outbound privacy) from `rc1Compat` (RC1 losslessness)."""
+    check(type(src) is dict, "V2 须为对象。")
+    has_legacy = "distribution" in src
+    has_policy = "distributionPolicy" in src
+    check(has_legacy or has_policy, "V2缺少 distribution", "missing_field")
+    if has_legacy:
+        check(
+            src["distribution"] in ("local_only", "atelier_rc1_eligible", "external_allowed"),
+            "快照分发标记不受支持。",
+            "snapshot_scope",
+        )
+    if has_policy:
+        check(
+            src["distributionPolicy"] in ("external_allowed", "local_only"),
+            "快照 distributionPolicy 不受支持。",
+            "snapshot_scope",
+        )
+    if "rc1Compat" in src:
+        check(
+            src["rc1Compat"] in ("eligible", "lossy_v2_only"),
+            "快照 rc1Compat 不受支持。",
+            "snapshot_scope",
+        )
+    if has_policy:
+        policy = src["distributionPolicy"]
+    else:
+        policy = (
+            "external_allowed"
+            if src["distribution"] in ("atelier_rc1_eligible", "external_allowed")
+            else "local_only"
+        )
+    rc1_compat = src.get(
+        "rc1Compat",
+        "eligible" if src.get("distribution") == "atelier_rc1_eligible" else "lossy_v2_only",
+    )
+    raw_facts = src.get("facts")
+    if isinstance(raw_facts, list):
+        for f in raw_facts:
+            if isinstance(f, dict) and f.get("use") == "local_only":
+                policy = "local_only"
+                break
+    return policy, rc1_compat
+
+
+def _split_anti_cliche_terms(body):
+    text = body.strip()
+    extra_tail = []
+    for bp in _ANTI_CLICHE_BOILERPLATES:
+        wrapped = f"（{bp}）"
+        if text.endswith(wrapped):
+            text = text[: -len(wrapped)].strip()
+            extra_tail.append(bp)
+            break
+    out = []
+    for chunk in text.split("；"):
+        for part in chunk.split("、"):
+            clean = part.strip()
+            if clean and clean not in out:
+                out.append(clean)
+    for bp in extra_tail:
+        if bp not in out:
+            out.append(bp)
+    return out
+
+
+def _parse_single_soft_anti_segment(segment, person_names, *, allow_short_actor_prefix=False):
+    seg = segment.strip()
+    if not seg:
+        return None
+    for gp in _GLOBAL_SOFT_PREFIXES:
+        if seg.startswith(gp):
+            terms = _split_anti_cliche_terms(seg[len(gp):])
+            return [(None, t) for t in terms] if terms else None
+    for bp in _ANTI_CLICHE_BOILERPLATES:
+        if seg.endswith(bp):
+            head = seg[: -len(bp)].strip()
+            if head in person_names:
+                return [(head, bp)]
+            parts = [p.strip() for p in re.split(r"[、/，,]", head) if p.strip()]
+            if parts and all(p in person_names for p in parts):
+                return [(p, bp) for p in parts]
+    if "禁套俗套或越界特征：" in seg:
+        head, _, body = seg.partition("禁套俗套或越界特征：")
+        terms = _split_anti_cliche_terms(body)
+        if not terms:
+            return None
+        if head in person_names:
+            return [(head, t) for t in terms]
+        parts = [p.strip() for p in re.split(r"[、/，,]", head) if p.strip()]
+        if parts and all(p in person_names for p in parts):
+            return [(p, t) for p in parts for t in terms]
+    if allow_short_actor_prefix and "禁：" in seg:
+        head, _, body = seg.partition("禁：")
+        terms = _split_anti_cliche_terms(body)
+        if terms:
+            if head in person_names:
+                return [(head, t) for t in terms]
+            parts = [p.strip() for p in re.split(r"[、/，,]", head) if p.strip()]
+            if parts and all(p in person_names for p in parts):
+                return [(p, t) for p in parts for t in terms]
+    return None
+
+
+def _parse_soft_anti_cliche_line(line, person_names):
+    """Return list of `(actor_or_None, term)` if `line` is a soft anti-cliche clause; else `None` (hard forbid)."""
+    direct = _parse_single_soft_anti_segment(line, person_names, allow_short_actor_prefix=False)
+    if direct is not None:
+        return direct
+    if "；" in line and any(
+        marker in line for marker in ("禁套俗套或越界特征：", *_GLOBAL_SOFT_PREFIXES, *_ANTI_CLICHE_BOILERPLATES)
+    ):
+        segments = [s.strip() for s in line.split("；") if s.strip()]
+        parsed_all = [
+            _parse_single_soft_anti_segment(s, person_names, allow_short_actor_prefix=True)
+            for s in segments
+        ]
+        if parsed_all and all(p is not None for p in parsed_all):
+            return [pair for group in parsed_all for pair in group]
+    return None
+
+
+def _chunk_prefixed_terms(prefix, terms, limit=320):
+    chunks = []
+    for term in terms:
+        clean = term.strip()
+        if not clean:
+            continue
+        candidate = f"{prefix}{clean}"
+        if len(candidate) > limit:
+            candidate = candidate[:limit]
+        if chunks and len(chunks[-1]) + 1 + len(clean) <= limit:
+            chunks[-1] = f"{chunks[-1]}、{clean}"
+        else:
+            chunks.append(candidate)
+    return chunks
+
+
+def _fold_soft_anti_cliche_forbids(soft_pairs, max_slots, excluded_lines):
+    """Fold character `antiClicheForbid` items across actors into `<= max_slots` lines (`<= 320` chars each)."""
+    if max_slots <= 0 or not soft_pairs:
+        return []
+    actors_order = []
+    global_terms = []
+    actor_terms = {}
+    for actor, raw_term in soft_pairs:
+        for term in _split_anti_cliche_terms(raw_term):
+            if actor is None:
+                if term not in global_terms:
+                    global_terms.append(term)
+            else:
+                if actor not in actor_terms:
+                    actors_order.append(actor)
+                    actor_terms[actor] = []
+                if term not in actor_terms[actor]:
+                    actor_terms[actor].append(term)
+
+    term_to_actors = {}
+    for actor in actors_order:
+        for term in actor_terms[actor]:
+            term_to_actors.setdefault(term, []).append(actor)
+
+    shared_all = list(global_terms)
+    shared_subset = {}
+    unique_by_actor = {actor: [] for actor in actors_order}
+
+    for actor in actors_order:
+        for term in actor_terms[actor]:
+            if term in shared_all:
+                continue
+            owners = term_to_actors.get(term, [actor])
+            if len(actors_order) >= 2 and len(owners) == len(actors_order):
+                shared_all.append(term)
+            elif len(owners) >= 2:
+                key = tuple(owners)
+                shared_subset.setdefault(key, [])
+                if term not in shared_subset[key]:
+                    shared_subset[key].append(term)
+            else:
+                unique_by_actor[actor].append(term)
+
+    clauses = []
+    if shared_all:
+        clauses.extend(_chunk_prefixed_terms("反套路禁画：", shared_all, 320))
+    for owners, terms in shared_subset.items():
+        clauses.extend(_chunk_prefixed_terms(f"{'/'.join(owners)}禁：", terms, 320))
+    for actor in actors_order:
+        if unique_by_actor[actor]:
+            clauses.extend(_chunk_prefixed_terms(f"{actor}禁：", unique_by_actor[actor], 320))
+
+    packed = []
+    for clause in clauses:
+        if packed and len(packed[-1]) + 1 + len(clause) <= 320:
+            packed[-1] = f"{packed[-1]}；{clause}"
+        else:
+            packed.append(clause[:320])
+
+    if len(packed) > max_slots:
+        kept = packed[: max_slots - 1]
+        tail = packed[max_slots - 1]
+        for extra in packed[max_slots:]:
+            if len(tail) + 1 + len(extra) <= 320:
+                tail = f"{tail}；{extra}"
+            else:
+                room = 320 - len(tail) - 1
+                if room >= 4:
+                    cut = extra[:room].rsplit("、", 1)[0]
+                    if len(cut) >= 4 and not cut.endswith("："):
+                        tail = f"{tail}；{cut}"
+                break
+        packed = [*kept, tail[:320]]
+
+    out = []
+    seen = set(excluded_lines)
+    for line in packed:
+        clean = line.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            out.append(clean)
+    return out
 
 
 def import_snapshot_v2(src):
     """Read an open-world `visual-snapshot/2` payload (4 closed structural roles x open archetypes).
 
-    Always returns a local-only SceneLab project; importing never grants outbound send or budget rights.
+    Preserves explicit hard `must_not_show` rules at top priority while folding soft character
+    anti-cliche forbids across actors when combined forbid lines exceed 32 slots.
     """
     bounded_doc(src)
     check(type(src) is dict and src.get("format") == SNAPSHOT_V2, "不支持该快照版本。", "scene_format")
-    keys(src, _V2_REQUIRED + " facts continuity", _V2_REQUIRED, "V2")
-    check(src["distribution"] in ("local_only", "atelier_rc1_eligible"),
-          "快照分发标记不受支持。", "snapshot_scope")
+    keys(src, _V2_REQUIRED + " distribution distributionPolicy rc1Compat facts continuity", _V2_REQUIRED, "V2")
+    dist_policy, _ = resolve_snapshot_v2_distribution(src)
     sid = _ext_id(src["snapshot_id"], "/snapshot_id")
     scope, moment, scene, view = (src[k] for k in ("scope", "moment", "scene", "view"))
     keys(scope, "world branch epoch", "world branch", "/scope")
@@ -520,10 +757,19 @@ def import_snapshot_v2(src):
         _ext_id(item, f"/shot/must_show/{i}")
         for i, item in enumerate(sequence(shot["must_show"], 64, "/shot/must_show"))
     ]
-    forbidden = [
-        text_value(item, 320, f"/shot/must_not_show/{i}").strip()
-        for i, item in enumerate(sequence(shot["must_not_show"], 32, "/shot/must_not_show"))
-    ]
+    raw_must_not_show = shot["must_not_show"]
+    check(type(raw_must_not_show) is list and len(raw_must_not_show) <= 256,
+          "/shot/must_not_show 需要最多 256 项的数组。", "scene_items")
+    forbidden = []
+    for i, item in enumerate(raw_must_not_show):
+        fp = f"/shot/must_not_show/{i}"
+        check(type(item) is str and bool(item.strip()), f"{fp} 应为非空文字。", "bad_text")
+        check(not _UNSAFE_FORBID_CTRL.search(item) and "\n" not in item,
+              f"{fp} 中包含不支持的控制符。", "bad_text")
+        clean_forbid = item.strip()
+        check(len(clean_forbid) <= 320,
+              "禁画约束超过 32 条或单条超过 320 字，不能截断。", "forbid_capacity", path=fp)
+        forbidden.append(clean_forbid)
     must_show = []
     priority_phenomena_ids = set()
     for mi, eid in enumerate(required_ids):
@@ -572,19 +818,43 @@ def import_snapshot_v2(src):
                 for trait in traits:
                     _add_must(f"{label}（{trait}）", path=path)
 
-    forbid = []
-    seen_forbid = set()
-
-    def _add_forbid(line):
-        clean = str(line).strip()
-        if clean and clean not in seen_forbid:
-            check(len(clean) <= 320 and len(forbid) < 32,
-                  "禁画约束超过 32 条或单条超过 320 字，不能截断。", "forbid_capacity", path="/shot/must_not_show")
-            seen_forbid.add(clean)
-            forbid.append(clean)
+    person_name_set = {
+        e.get("name", eid)
+        for eid, e in by_eid.items()
+        if e["role"] == "person" and e.get("visible", True) and eid != observer
+    }
+    hard_forbids = []
+    seen_hard = set()
+    unfolded_soft_lines = []
+    seen_unfolded_soft = set()
+    soft_pairs = []
 
     for item in forbidden:
-        _add_forbid(item)
+        parsed_soft = _parse_soft_anti_cliche_line(item, person_name_set)
+        if parsed_soft is None:
+            if item not in seen_hard:
+                seen_hard.add(item)
+                hard_forbids.append(item)
+        else:
+            if item not in seen_unfolded_soft and item not in seen_hard:
+                seen_unfolded_soft.add(item)
+                unfolded_soft_lines.append(item)
+            soft_pairs.extend(parsed_soft)
+
+    check(
+        len(hard_forbids) <= 32,
+        "禁画约束超过 32 条或单条超过 320 字，不能截断。",
+        "forbid_capacity",
+        path="/shot/must_not_show",
+    )
+    covered_soft_by_actor = {}
+    covered_global_soft = set()
+    for actor_key, term in soft_pairs:
+        if actor_key is None:
+            covered_global_soft.add(term)
+        else:
+            covered_soft_by_actor.setdefault(actor_key, set()).add(term)
+
     explicit_must = []
     for mi, item in enumerate(sequence(shot.get("must_constraints", []), 32, "/shot/must_constraints")):
         path = f"/shot/must_constraints/{mi}"
@@ -639,8 +909,16 @@ def import_snapshot_v2(src):
                 if vis:
                     for rule in anchor_compiled["must"]:
                         _add_must(rule)
-                    for item in anchor_compiled["forbid"]:
-                        _add_forbid(item)
+                    already_covered = covered_global_soft | covered_soft_by_actor.get(rec["name"], set())
+                    missing_raw_anti = [t for t in anchor_compiled["raw_anti"] if t not in already_covered]
+                    if missing_raw_anti:
+                        for item in anchor_compiled["forbid"]:
+                            clean = item.strip()
+                            if clean and clean not in seen_hard and clean not in seen_unfolded_soft:
+                                seen_unfolded_soft.add(clean)
+                                unfolded_soft_lines.append(clean)
+                    for term in anchor_compiled["raw_anti"]:
+                        soft_pairs.append((rec["name"], term))
             elif appearance:
                 rec["appearance"] = appearance
             people.append(rec)
@@ -717,13 +995,14 @@ def import_snapshot_v2(src):
             keys(f, "id subject property value basis status use", "id subject property status", fp)
             _ext_id(f["id"], fp + "/id")
             _ext_id(f["subject"], fp + "/subject")
-            if f["subject"] not in by_eid:
-                continue
             status = f["status"]
             use = f.get("use", "visible")
             check(status in STATUS and use in ("local_only", "visible"),
                   f"{fp} 状态或范围不受支持。", "snapshot_scope")
             if use == "local_only":
+                dist_policy = "local_only"
+                continue
+            if f["subject"] not in by_eid:
                 continue
             out = dict(id=f["id"], subject=f["subject"], property=f["property"], status=status, use="visible")
             if "basis" in f:
@@ -731,6 +1010,12 @@ def import_snapshot_v2(src):
             if "value" in f and status in KNOWN:
                 out["value"] = f["value"]
             facts.append(out)
+
+    if len(hard_forbids) + len(unfolded_soft_lines) <= 32:
+        forbid = [*hard_forbids, *unfolded_soft_lines]
+    else:
+        folded_soft = _fold_soft_anti_cliche_forbids(soft_pairs, 32 - len(hard_forbids), seen_hard)
+        forbid = [*hard_forbids, *folded_soft]
 
     s = dict(
         id=scene["id"],
@@ -761,7 +1046,7 @@ def import_snapshot_v2(src):
         branch=scope["branch"],
         event=moment["event"],
         unit="cm",
-        distribution="local_only",
+        distribution="reviewed" if dist_policy == "external_allowed" else "local_only",
         place=place,
         people=people,
         objects=objects,
@@ -781,7 +1066,9 @@ def import_project(src):
     if type(src) is dict and src.get("format") == DRAFT:
         return import_snapshot(src)
     if type(src) is dict and src.get("format") == SNAPSHOT_V2:
-        return import_snapshot_v2(src)
+        result = import_snapshot_v2(src)
+        result["distribution"] = "local_only"
+        return result
     structure(src)
     result = deepcopy(src)
     result["distribution"] = "local_only"

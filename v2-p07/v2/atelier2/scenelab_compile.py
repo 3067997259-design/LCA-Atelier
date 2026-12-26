@@ -44,7 +44,16 @@ def _slot(entity, kind, version, *, outfit=None, outfit_id=None):
     return row
 
 
-def compile_scene(doc, shot=None, variant="C", *, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT):
+def compile_scene(
+    doc,
+    shot=None,
+    variant="C",
+    *,
+    width=DEFAULT_WIDTH,
+    height=DEFAULT_HEIGHT,
+    distribution_policy=None,
+    rc1_compat=None,
+):
     state = validate(doc)
     s = select_shot(doc, shot)
     idx = doc["shots"].index(s)
@@ -290,7 +299,14 @@ def compile_scene(doc, shot=None, variant="C", *, width=DEFAULT_WIDTH, height=DE
         issues.append(dict(path=base, shot=s["id"], code="prompt_size", level="error", stage="run",
                            message="编译后的文字过长，请精简本幕资料。"))
     ready = not any(i["level"] == "error" for i in issues)
-    external = ready and doc.get("distribution") == "reviewed" and "w1" not in doc and not restricted_paths
+    policy_blocks_external = distribution_policy == "local_only"
+    external = (
+        ready
+        and not policy_blocks_external
+        and doc.get("distribution") == "reviewed"
+        and "w1" not in doc
+        and not restricted_paths
+    )
     if restricted_paths:
         issues.append(dict(path=restricted_paths[0], code="scoped_inputs", shot=s["id"], level="warning",
                            stage="external", message="单节点限定的依据无法保证下游不会转述，本幕仅可本机预览。"))
@@ -298,6 +314,14 @@ def compile_scene(doc, shot=None, variant="C", *, width=DEFAULT_WIDTH, height=DE
                   director=director, draw=draw, judge=judge,
                   checks=checks, facts=facts, sources=sources, selection=selection, geometry=g,
                   variant=variant, issues=issues, ready=ready, externalAllowed=external)
+    if distribution_policy is not None:
+        result["distributionPolicy"] = (
+            "local_only"
+            if (policy_blocks_external or doc.get("distribution") == "local_only" or bool(restricted_paths))
+            else distribution_policy
+        )
+    if rc1_compat is not None:
+        result["rc1Compat"] = rc1_compat
     if restricted_paths:
         result["restrictedTo"] = {node:sorted(destinations[node]) for node in NODES}
     return dict(result, digest=digest(result))

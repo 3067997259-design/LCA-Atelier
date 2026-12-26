@@ -193,24 +193,33 @@ def validate_snapshot_v2_order(body: dict, *, require_target: bool = True) -> di
     snap = body.get("snapshot")
     check(type(snap) is dict and snap.get("format") == SNAPSHOT_V2_SCHEMA,
           "snapshot 须为有效的 visual-snapshot/2 对象", "bad_scene")
-    from .scenelab_exchange import import_snapshot_v2
+    from .scenelab_exchange import import_snapshot_v2, resolve_snapshot_v2_distribution
     from .scenelab_compile import compile_scene
     try:
+        dist_policy, rc1_compat = resolve_snapshot_v2_distribution(snap)
         doc = import_snapshot_v2(snap)
-        compiled = compile_scene(doc)
+        compiled = compile_scene(doc, distribution_policy=dist_policy, rc1_compat=rc1_compat)
     except Fault as err:
         fail(str(err), "bad_scene", 422)
     check(compiled.get("ready", False), "visual-snapshot/2 编译校验未通过", "bad_scene")
+    if "target" in body and body["target"]["mode"] == "external":
+        check(
+            compiled.get("externalAllowed", False),
+            "该 visual-snapshot/2 快照受 local_only 隐私策略限制，禁止提交到外发公开入口。",
+            "scene_restricted",
+            403,
+        )
     return body
 
 
 def project_snapshot_v2_order(body: dict) -> dict:
     """Compile and project a validated `visual-snapshot/2` envelope into SceneInput / resolve_scene metadata."""
-    from .scenelab_exchange import import_snapshot_v2
+    from .scenelab_exchange import import_snapshot_v2, resolve_snapshot_v2_distribution
     from .scenelab_compile import compile_scene
     snap = body["snapshot"]
+    dist_policy, rc1_compat = resolve_snapshot_v2_distribution(snap)
     doc = import_snapshot_v2(snap)
-    compiled = compile_scene(doc)
+    compiled = compile_scene(doc, distribution_policy=dist_policy, rc1_compat=rc1_compat)
     scope = snap["scope"]
     moment = snap["moment"]
     sc = snap["scene"]
@@ -244,6 +253,8 @@ def project_snapshot_v2_order(body: dict) -> dict:
         "camera": camera,
         "characters": characters,
         "request": snap["request"],
+        "distributionPolicy": compiled.get("distributionPolicy", dist_policy),
+        "rc1Compat": compiled.get("rc1Compat", rc1_compat),
         "doc": doc,
         "compiled": compiled,
     }
