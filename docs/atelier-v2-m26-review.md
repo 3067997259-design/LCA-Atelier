@@ -55,7 +55,7 @@ sys.exit(not result.wasSuccessful())
 额外两项使用本机已有的带 cryptography 和 Playwright 的 Python 及已安装的 Chrome。换机器时修改宿主 Python 路径。
 
 ```powershell
-$hostPy = 'C:\Users\86130\Anaconda3.0\python.exe'
+$hostPy = "$HOME\Anaconda3\python.exe"
 & $hostPy -B -X utf8 tests/test_local_proxy.py -v
 & $hostPy -I -B -X utf8 tests/probe_m26_gui.py
 ```

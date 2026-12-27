@@ -42,7 +42,7 @@ import render
 
 
 def _host_python() -> str:
-    cand = Path(r"C:\Users\86130\AppData\Local\Microsoft\WindowsApps\python.exe")
+    cand = Path.home() / "AppData/Local/Microsoft/WindowsApps/python.exe"
     return str(cand) if cand.is_file() else sys.executable
 
 

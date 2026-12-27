@@ -564,7 +564,7 @@ def prepare_workspace(home):
 
 def _lab_python():
     candidates = [
-        Path(r"C:\Users\86130\AppData\Local\Microsoft\WindowsApps\python.exe"),
+        Path.home() / "AppData/Local/Microsoft/WindowsApps/python.exe",
         Path(sys.executable),
     ]
     for p in candidates:

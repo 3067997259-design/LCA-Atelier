@@ -1,6 +1,7 @@
 {
   "schema": "lca.atelier.edition/1",
   "version": "3.3.0",
+  "license": "MIT",
   "editionMark": "edition.p07",
   "productRoot": "v2-p07",
   "renderCli": "v2-p07/v2/render.py",

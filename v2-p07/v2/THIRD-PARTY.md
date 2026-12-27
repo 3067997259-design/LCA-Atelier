@@ -21,4 +21,4 @@
 - 画布与图标为本地 HTML、CSS 和 JavaScript，运行时无 CDN。画室负责节点白名单、输入校验、文件保存和实际像素处理，NodeTool WorkflowRunner 负责按边驱动处理。
 - 生产连接器复用内置 Python 的 `ssl`、`http.client`、SQLite、Pillow 和 Windows 当前用户的 DPAPI。没有安装供应商 SDK、模型权重或代理。既有运行库锁不变。
 - [第七次隔离验收](TESTING.md)使用本机 Playwright 与私有浏览器配置、Chromium Headless Shell、Python、Pillow、PowerShell。HTTPS 收件器另用开发环境的 cryptography 制作临时测试证书。测试工具不作为产品运行依赖。日用执行图调用本版锁定的 NodeTool WorkflowRunner。
-- 这是本机使用记录。未完成外部分发的许可与署名复核，未制作公开安装包。请勿分享包含作者数据、登录文件或备份的目录。
+- 项目自身源码按根目录 [MIT License](../../LICENSE) 开源；独立恢复的本地运行库组件（CPython、Pillow、Node.js、NodeTool）遵循各自上游许可证。分享或迁移目录前请排除 `data/`、`credentials/`、`.local/` 与本地备份。
