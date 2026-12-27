@@ -84,9 +84,10 @@ flowchart LR
 ```powershell
 Set-Location v2-p07\v2
 python -I -B -X utf8 .\runtime\restore_python.py --download
+& '..\.local\atelier-v2\runtime\python\python.exe' -I -B -X utf8 '.\runtime\nt\restore.py' --install
 ```
 
-NodeTool 执行器校验与恢复步骤详见 [`v2-p07/v2/NODETOOL.md`](v2-p07/v2/NODETOOL.md)。
+首次恢复需要联网下载锁定的运行时；恢复完成后，演示不需要联网调用模型。已有运行时不必重新安装。NodeTool 执行器校验与恢复步骤详见 [`v2-p07/v2/NODETOOL.md`](v2-p07/v2/NODETOOL.md)。
 
 ### 2. 启动零外发演示工作台（无需账号与 API Key）
 
